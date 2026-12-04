@@ -27,6 +27,10 @@ Host appliance-gate
     IdentityFile ~/.ssh/id_bastion
     IdentitiesOnly yes
     StrictHostKeyChecking yes
+    KexAlgorithms mlkem768x25519-sha256
+    HostKeyAlgorithms ssh-mldsa44-ed25519
+    PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519,ssh-mldsa44-ed25519-cert
+    ForwardAgent no
 
 Host legacy-nas
     HostName 192.168.1.20
@@ -37,6 +41,8 @@ Host legacy-nas
     StrictHostKeyChecking yes
     ProxyJump appliance-gate
 ```
+
+For a [2FA deployment](two-factor.md), set `User alice` (your named gateway account) in `Host appliance-gate`. Keep `User nas-admin` or your native appliance login in `Host legacy-nas`. A password-only NAS can use `PreferredAuthentications password` in the destination stanza. A classical destination using standard client algorithms needs no exception. If a vendor requires a disabled algorithm, enable only that algorithm for that destination. Keep both host keys pinned. [OpenSSH legacy options](https://www.openssh.org/legacy.html)
 
 1. Test an independent recovery path, such as a local console or separately restricted management interface, before changing the NAS firewall.
 2. Allow the administrator's LAN or VPN to reach TCP 22222. Connect with `ssh -vv legacy-nas`. In the native SSH log, identify the actual bridge source of the successful appliance login.

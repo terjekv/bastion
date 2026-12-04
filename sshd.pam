@@ -1,0 +1,5 @@
+# The PAM-enabled daemon is used only after a successful hybrid key signature.
+auth required pam_google_authenticator.so user=root secret=/var/lib/bastion/totp/${USER} noskewadj
+account required pam_permit.so
+password required pam_deny.so
+session required pam_permit.so

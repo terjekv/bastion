@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+umask 077
+
+die() { echo "bastion-enroll: $*" >&2; exit 1; }
+[ "$#" -eq 1 ] || die "usage: bastion-enroll USER"
+user=$1
+case "$user" in
+    ''|[!a-z]*|*[!a-z0-9_-]*) die "invalid gateway username" ;;
+esac
+store=/var/lib/bastion/totp
+[ -t 0 ] && [ -t 1 ] || die "use an interactive trusted terminal"
+[ -d "$store" ] && grep -Fxq "AllowUsers $user" /run/bastion/accounts.conf &&
+    [ -d "/run/bastion/users/$user" ] || die "unknown named 2FA account: $user"
+[ ! -e "$store/$user" ] || die "already enrolled: $user"
+temp=$(mktemp -d "$store/.enroll.XXXXXX")
+trap 'rm -rf "$temp"' EXIT
+trap 'exit 1' HUP INT TERM
+google-authenticator -t -d -w 3 -r 3 -R 30 -e 0 -f -Q UTF8 \
+    -l "Bastion:$user" -i Bastion -s "$temp/secret"
+# Publish once, after the ceremony. A concurrent enrollment cannot replace it.
+ln "$temp/secret" "$store/$user" || die "could not enroll $user"
+echo "Enrolled $user."

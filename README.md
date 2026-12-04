@@ -32,7 +32,7 @@ ssh -Q kex | grep -Fx mlkem768x25519-sha256
 ssh -Q key | grep -Fx ssh-mldsa44-ed25519
 ```
 
-**2. Enroll a gateway key.** Give the new private key a passphrase. Keep an existing enrolled key if you already have one.
+**2. Choose gateway authentication.** This quick start uses key-only access. To require a personal authenticator-app code for every gateway user, follow the [named 2FA deployment and QR enrollment guide](docs/two-factor.md). For key-only access, give the new private key a passphrase. Keep an existing enrolled key if you already have one.
 
 ```sh
 git clone https://github.com/terjekv/bastion.git
@@ -69,6 +69,10 @@ Host bastion
     IdentityFile ~/.ssh/id_bastion
     IdentitiesOnly yes
     StrictHostKeyChecking yes
+    KexAlgorithms mlkem768x25519-sha256
+    HostKeyAlgorithms ssh-mldsa44-ed25519
+    PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519,ssh-mldsa44-ed25519-cert
+    ForwardAgent no
 ```
 
 ```sh

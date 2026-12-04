@@ -9,7 +9,8 @@ peer=$project-peer
 export BIND_ADDRESS=127.0.0.1 BIND_PORT=0 PERMIT_OPEN=peer:2223 PERMIT_LISTEN=none
 mkdir "$tmp/access"
 cp "$root/docker-compose.yml" "$tmp/compose.yaml"
-compose() { docker compose -p "$project" -f "$tmp/compose.yaml" "$@"; }
+compose_file="$tmp/compose.yaml"
+compose() { COMPOSE_FILE="$compose_file" docker compose -p "$project" "$@"; }
 client() { docker exec "$peer" "$@"; }
 cleanup() {
     status=$?
@@ -57,6 +58,8 @@ printf '[bastion]:2222 %s\n' "$key" | docker exec -i "$peer" sh -c 'cat >> /root
 [ "$(client ssh -v destination echo jumped 2>"$tmp/negotiated")" = jumped ]
 grep -F 'kex: algorithm: mlkem768x25519-sha256' "$tmp/negotiated" >/dev/null
 grep -F 'kex: host key algorithm: ssh-mldsa44-ed25519' "$tmp/negotiated" >/dev/null
+grep -F 'kex: algorithm: curve25519-sha256' "$tmp/negotiated" >/dev/null
+grep -F 'kex: host key algorithm: ssh-ed25519' "$tmp/negotiated" >/dev/null
 [ "$(client ssh -J cert destination echo certified)" = certified ]
 reject 'Permission denied' -J wrong destination true
 reject 'Permission denied' classical true
@@ -76,3 +79,39 @@ reject 'administratively prohibited' -W peer:2223 jump
 client ssh -fN -o ExitOnForwardFailure=yes -R localhost:4444:peer:2223 jump
 reject 'remote port forwarding failed' -o ExitOnForwardFailure=yes -N -R localhost:4445:peer:2223 jump
 echo 'Passed hybrid SSH, authentication, forwarding policy and persistent host identity.'
+
+mkdir -p "$tmp/access/users/alice" "$tmp/access/users/bob" "$tmp/access/users/unenrolled"
+docker cp "$peer:/root/.ssh/user.pub" "$tmp/access/users/alice/authorized_keys"
+cp "$tmp/access/users/alice/authorized_keys" "$tmp/access/users/unenrolled/authorized_keys"
+docker cp "$peer:/root/.ssh/ca.pub" "$tmp/access/user_ca.pub"
+cp "$root/compose.totp.yaml" "$tmp/totp.yaml"
+compose_file="$compose_file:$tmp/totp.yaml"
+export PERMIT_OPEN=peer:2223 PERMIT_LISTEN=none
+start
+[ "$(host_key)" = "$key" ]
+# The shared access files from the default deployment are still mounted.
+reject 'Permission denied' -J jump destination true
+reject 'Permission denied' -J cert destination true
+# The negative cases all originate from one peer. Reset OpenSSH's per-source
+# penalties between groups so subsequent checks actually reach authentication.
+start
+reject 'Permission denied' -J mismatch destination true
+reject 'Permission denied' -J unenrolled destination true
+start
+reject 'Permission denied' -o PreferredAuthentications=keyboard-interactive -W peer:2223 alice
+reject 'Permission denied' -o PreferredAuthentications=publickey -W peer:2223 alice
+start
+python3 "$root/tests/totp.py" "$(compose ps -q bastion)" "$peer" "$tmp"
+start
+[ "$(host_key)" = "$key" ]
+python3 "$root/tests/totp.py" "$(compose ps -q bastion)" "$peer" "$tmp" --after-recreate
+echo 'Passed named 2FA, QR enrollment, cross-user rejection and persistent enrollment.'
+
+# Opt out using the same project and verify the original key-only policy and identity.
+with_totp=$compose_file
+compose_file="$tmp/compose.yaml"
+start
+[ "$(host_key)" = "$key" ]
+[ "$(client ssh destination echo jumped)" = jumped ]
+reject 'Permission denied' -J alice destination true
+compose_file=$with_totp

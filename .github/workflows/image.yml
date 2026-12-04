@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends skopeo shellcheck
-          shellcheck -s sh bastion tests/*.sh
+          shellcheck -s sh bastion bastion-enroll tests/*.sh
           docker buildx build --pull --no-cache --platform "linux/$ARCH" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --provenance=mode=max --sbom=true -t bastion:test \

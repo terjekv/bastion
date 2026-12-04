@@ -15,13 +15,13 @@ The hardened series starts at **v2.0.0**. Use a patch version for compatible fix
 
 ## Run the integration tests
 
-From the repository root, run the following on a native Linux container engine.
+Use a Linux container engine, Compose and Python 3 on the test workstation. Build the image and run the suite from the repository root.
 
 ```sh
 docker build -t bastion:local .
 sh tests/smoke.sh bastion:local
 ```
 
-The suite creates a disposable Compose project, SSH destination, credentials, and host-key volume. It checks the negotiated algorithms, raw key and certificate authentication, forward allowlists, rejection of shell access, CA revocation, and host identity across recreation.
+The suite creates a disposable Compose project with a classical-only SSH destination. It checks both handshakes, raw key and certificate authentication, forward allowlists, rejection of shell access, CA removal and host identity across recreation. It drives the interactive QR enrollment in a test terminal and exercises named 2FA, mismatched factors, replay rejection and switching back to key-only access.
 
 To deploy a local build with Compose, set `BASTION_IMAGE=bastion:local` in `.env` and run `docker compose up -d --pull never`. When publishing a new stable version, update the version and index digest in [.env.example](../.env.example) once promotion completes.

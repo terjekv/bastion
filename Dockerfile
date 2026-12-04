@@ -5,16 +5,23 @@ LABEL org.opencontainers.image.source="https://github.com/terjekv/bastion" \
       org.opencontainers.image.licenses="MIT"
 
 RUN apk upgrade --no-cache \
-    && apk add --no-cache openssh-server openssh-keygen \
+    && apk add --no-cache openssh-server openssh-server-pam openssh-keygen google-authenticator libqrencode \
     && addgroup -S -g 4096 bastion \
     && adduser -S -D -H -h /var/empty -s /sbin/nologin -u 4096 -G bastion bastion \
     && sed -i 's/^bastion:!:/bastion:*:/' /etc/shadow \
     && mkdir -p /etc/bastion/access /var/lib/bastion/host-keys \
-    && chmod 0700 /var/lib/bastion/host-keys
+    && chmod 0700 /var/lib/bastion/host-keys \
+    && mkdir -p /usr/share/bastion \
+    && mv /etc/passwd /usr/share/bastion/passwd \
+    && cp /usr/share/bastion/passwd /run/bastion-passwd \
+    && ln -s /run/bastion-passwd /etc/passwd
 
 COPY LICENSE /usr/share/licenses/bastion/LICENSE
 COPY sshd_config /etc/ssh/sshd_config
+COPY sshd.pam /etc/pam.d/sshd
 COPY --chmod=0755 bastion /usr/local/sbin/bastion
+COPY --chmod=0755 bastion-enroll /usr/local/sbin/bastion-enroll
+RUN ln -s bastion /usr/local/sbin/bastion-totp
 
 VOLUME /var/lib/bastion/host-keys
 EXPOSE 2222
