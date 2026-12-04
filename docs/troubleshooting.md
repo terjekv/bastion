@@ -2,7 +2,7 @@
 
 | Symptom | Check |
 | --- | --- |
-| Compose cannot find the image or named entrypoint | Run `docker compose config --images`. Build this checkout on the Docker host with `docker build -t bastion:local .` and set `BASTION_IMAGE=bastion:local` in `.env`. |
+| Compose cannot find the image or named entrypoint | Run `docker compose config --images`. For the published release, copy the `BASTION_IMAGE` value from `.env.example` into `.env` and run `docker compose pull`. For a local build, follow the [build instructions](releasing.md#run-the-integration-tests). |
 | Container restarts before listening | Read `docker compose logs bastion`. Enroll at least one named account. Each account needs a public key or a configured CA. Check mode 0755 on the access directories and 0644 on public files, NAS ACLs and host-key volume writability. |
 | No matching key exchange or host key | Run the [exact client preflight](compatibility.md#check-the-workstation-client). Check which SSH binary and crypto policy the workstation uses. An experimental hybrid signature name can differ from the required final name. |
 | `Permission denied (publickey)` | Use `ssh -vv -N appliance-bastion` with your bastion alias to isolate bastion authentication. Check the named bastion user, hybrid identity, enrolled public key or trusted CA, certificate principal and expiry. Use `ssh-keygen -L -f <certificate>` to inspect a certificate. Restart the bastion after updating access files. If bastion authentication succeeds, check the destination's separate account and credentials. |
