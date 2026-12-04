@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+umask 077
+
+die() { echo "bastion-enroll: $*" >&2; exit 1; }
+remove=false
+if [ "${1:-}" = --remove ]; then
+    remove=true
+    shift
+fi
+[ "$#" -eq 1 ] || die "usage: bastion-enroll [--remove] USER"
+user=$1
+case "$user" in
+    ''|[!a-z]*|*[!a-z0-9_-]*) die "invalid bastion username" ;;
+esac
+store=/var/lib/bastion/totp
+[ -d "$store" ] || die "TOTP storage is unavailable"
+if [ "$remove" = false ]; then
+    if [ ! -t 0 ] || [ ! -t 1 ]; then
+        die "use an interactive trusted terminal"
+    fi
+    if [ ! -d "/run/bastion/users/$user" ] ||
+        ! grep -Fxq "AllowUsers $user" /run/bastion/accounts.conf; then
+        die "unknown named 2FA account: $user"
+    fi
+fi
+
+# Use the verifier's persistent lock throughout enrollment and recovery.
+exec 9>>"$store/.lock-$user"
+flock -x 9
+if [ "$remove" = true ]; then
+    rm "$store/$user"
+    echo "Removed enrollment for $user."
+    exit 0
+fi
+[ ! -e "$store/$user" ] || die "already enrolled: $user"
+temp=$(mktemp -d "$store/.enroll.XXXXXX")
+trap 'rm -rf "$temp"' EXIT
+trap 'exit 1' HUP INT TERM
+google-authenticator -t -d -w 3 -r 3 -R 30 -e 0 -f -Q UTF8 \
+    -l "Bastion:$user" -i Bastion -s "$temp/secret"
+# Publish once, after the ceremony. A concurrent enrollment cannot replace it.
+ln "$temp/secret" "$store/$user" || die "could not enroll $user"
+echo "Enrolled $user."

@@ -1,0 +1,8 @@
+services:
+  bastion:
+    entrypoint: /usr/local/sbin/bastion-totp
+    volumes:
+      - totp:/var/lib/bastion/totp
+
+volumes:
+  totp:

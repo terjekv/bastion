@@ -9,7 +9,8 @@ peer=$project-peer
 export BIND_ADDRESS=127.0.0.1 BIND_PORT=0 PERMIT_OPEN=peer:2223 PERMIT_LISTEN=none
 mkdir "$tmp/access"
 cp "$root/docker-compose.yml" "$tmp/compose.yaml"
-compose() { docker compose -p "$project" -f "$tmp/compose.yaml" "$@"; }
+compose_file="$tmp/compose.yaml"
+compose() { COMPOSE_FILE="$compose_file" docker compose -p "$project" "$@"; }
 client() { docker exec "$peer" "$@"; }
 cleanup() {
     status=$?
@@ -18,6 +19,9 @@ cleanup() {
         compose logs >&2 || true
     fi
     docker rm -fv "$peer" >/dev/null 2>&1 || true
+    if [ -f "$tmp/totp.yaml" ]; then
+        compose_file="$tmp/compose.yaml:$tmp/totp.yaml"
+    fi
     compose down -v >/dev/null || true
     rm -rf "$tmp"
 }
@@ -30,6 +34,15 @@ docker cp "$peer:/root/.ssh/authorized_keys" "$tmp/access/authorized_keys"
 docker cp "$peer:/root/.ssh/ca.pub" "$tmp/access/trusted_user_ca_keys"
 chmod 0755 "$tmp/access"
 chmod 0644 "$tmp/access/authorized_keys" "$tmp/access/trusted_user_ca_keys"
+# Legacy shared credentials alone must never start a bastion.
+if compose run --rm --no-deps -T --entrypoint timeout bastion 5 /usr/local/sbin/bastion-named >"$tmp/startup" 2>&1; then
+    exit 1
+fi
+grep -F 'enroll at least one named user' "$tmp/startup"
+mkdir -p "$tmp/access/users/alice" "$tmp/access/users/bob"
+chmod 0755 "$tmp/access/users" "$tmp/access/users/alice" "$tmp/access/users/bob"
+cp "$tmp/access/authorized_keys" "$tmp/access/users/alice/authorized_keys"
+cp "$tmp/access/trusted_user_ca_keys" "$tmp/access/user_ca.pub"
 start() {
     compose up -d --pull never --force-recreate
     retries=0
@@ -57,22 +70,64 @@ printf '[bastion]:2222 %s\n' "$key" | docker exec -i "$peer" sh -c 'cat >> /root
 [ "$(client ssh -v destination echo jumped 2>"$tmp/negotiated")" = jumped ]
 grep -F 'kex: algorithm: mlkem768x25519-sha256' "$tmp/negotiated" >/dev/null
 grep -F 'kex: host key algorithm: ssh-mldsa44-ed25519' "$tmp/negotiated" >/dev/null
-[ "$(client ssh -J cert destination echo certified)" = certified ]
-reject 'Permission denied' -J wrong destination true
+grep -F 'kex: algorithm: curve25519-sha256' "$tmp/negotiated" >/dev/null
+grep -F 'kex: host key algorithm: ssh-ed25519' "$tmp/negotiated" >/dev/null
+[ "$(client ssh -J bob destination echo certified)" = certified ]
+reject 'Permission denied' -J mismatch destination true
+reject 'Permission denied' -J wrong-key destination true
+start
+reject 'Permission denied' -J absent destination true
+reject 'Permission denied' -J shared destination true
+start
 reject 'Permission denied' classical true
-reject 'no matching key exchange' -o KexAlgorithms=curve25519-sha256 jump true
-reject 'no matching host key type' -o HostKeyAlgorithms=ssh-ed25519 jump true
-reject 'open failed' jump true
-reject 'administratively prohibited' -W peer:2224 jump
-reject 'remote port forwarding failed' -o ExitOnForwardFailure=yes -N -R localhost:4444:peer:2223 jump
+reject 'no matching key exchange' -o KexAlgorithms=curve25519-sha256 alice true
+reject 'no matching host key type' -o HostKeyAlgorithms=ssh-ed25519 alice true
+reject 'open failed' alice true
+reject 'administratively prohibited' -W peer:2224 alice
+reject 'remote port forwarding failed' -o ExitOnForwardFailure=yes -N -R localhost:4444:peer:2223 alice
 
 # Remove CA trust and recreate with only an explicit reverse listener.
-rm "$tmp/access/trusted_user_ca_keys"
+rm "$tmp/access/user_ca.pub"
+docker cp "$peer:/root/.ssh/bob_key.pub" "$tmp/access/users/bob/authorized_keys"
+chmod 0644 "$tmp/access/users/bob/authorized_keys"
 export PERMIT_OPEN=none PERMIT_LISTEN=localhost:4444
 start
 [ "$(host_key)" = "$key" ]
-reject 'Permission denied' cert true
-reject 'administratively prohibited' -W peer:2223 jump
-client ssh -fN -o ExitOnForwardFailure=yes -R localhost:4444:peer:2223 jump
-reject 'remote port forwarding failed' -o ExitOnForwardFailure=yes -N -R localhost:4445:peer:2223 jump
+reject 'Permission denied' bob true
+reject 'administratively prohibited' -W peer:2223 alice
+client ssh -fN -o ExitOnForwardFailure=yes -R localhost:4444:peer:2223 bob-key
+reject 'remote port forwarding failed' -o ExitOnForwardFailure=yes -N -R localhost:4445:peer:2223 alice
 echo 'Passed hybrid SSH, authentication, forwarding policy and persistent host identity.'
+
+cp "$tmp/access/trusted_user_ca_keys" "$tmp/access/user_ca.pub"
+cp "$root/compose.totp.yaml" "$tmp/totp.yaml"
+compose_file="$compose_file:$tmp/totp.yaml"
+export PERMIT_OPEN=peer:2223 PERMIT_LISTEN=none
+start
+[ "$(host_key)" = "$key" ]
+# Bob has an enrolled certificate but has not yet enrolled a phone.
+reject 'Permission denied' -J bob destination true
+start
+reject 'Permission denied' -o PreferredAuthentications=keyboard-interactive -W peer:2223 alice
+reject 'Permission denied' -o PreferredAuthentications=publickey -W peer:2223 alice
+start
+python3 "$root/tests/totp.py" "$(compose ps -q bastion)" "$peer" "$tmp"
+start
+[ "$(host_key)" = "$key" ]
+python3 "$root/tests/totp.py" "$(compose ps -q bastion)" "$peer" "$tmp" --after-recreate
+echo 'Passed named 2FA, QR enrollment, cross-user rejection and persistent enrollment.'
+
+# Removing the phone requirement keeps the same accounts, keys and host identity.
+compose_file="$tmp/compose.yaml"
+start
+[ "$(host_key)" = "$key" ]
+[ "$(client ssh destination echo jumped)" = jumped ]
+[ "$(client ssh -J bob destination echo certified)" = certified ]
+reject 'Permission denied' -J shared destination true
+reject 'Permission denied' -J wrong-key destination true
+
+# Removing Bob's enrollment revokes his certificate even while its CA stays trusted.
+mv "$tmp/access/users/bob" "$tmp/retired-bob"
+start
+[ "$(client ssh destination echo jumped)" = jumped ]
+reject 'Permission denied' -J bob destination true

@@ -1,5 +1,8 @@
 **
 !Dockerfile
 !bastion
+!bastion-enroll
+!sshd.pam
+!pam_bastion_lock.c
 !sshd_config
 !LICENSE
