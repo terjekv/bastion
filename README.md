@@ -8,8 +8,9 @@ Use OpenSSH 10.6p2 or newer on the client. Generate a passphrase-protected key o
 
 ```sh
 mkdir -p ~/.ssh access
+chmod 0755 access
 ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_bastion
-cp ~/.ssh/id_bastion.pub access/authorized_keys
+install -m 0644 ~/.ssh/id_bastion.pub access/authorized_keys
 docker build -t bastion:local .
 ```
 

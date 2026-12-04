@@ -28,6 +28,8 @@ docker run -d --name "$peer" --network "${project}_default" --network-alias peer
 docker exec -i "$peer" sh -se < "$root/tests/peer.sh"
 docker cp "$peer:/root/.ssh/authorized_keys" "$tmp/access/authorized_keys"
 docker cp "$peer:/root/.ssh/ca.pub" "$tmp/access/trusted_user_ca_keys"
+chmod 0755 "$tmp/access"
+chmod 0644 "$tmp/access/authorized_keys" "$tmp/access/trusted_user_ca_keys"
 start() {
     compose up -d --pull never --force-recreate
     retries=0
