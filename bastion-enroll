@@ -9,9 +9,13 @@ case "$user" in
     ''|[!a-z]*|*[!a-z0-9_-]*) die "invalid gateway username" ;;
 esac
 store=/var/lib/bastion/totp
-[ -t 0 ] && [ -t 1 ] || die "use an interactive trusted terminal"
-[ -d "$store" ] && grep -Fxq "AllowUsers $user" /run/bastion/accounts.conf &&
-    [ -d "/run/bastion/users/$user" ] || die "unknown named 2FA account: $user"
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+    die "use an interactive trusted terminal"
+fi
+if [ ! -d "$store" ] || [ ! -d "/run/bastion/users/$user" ] ||
+    ! grep -Fxq "AllowUsers $user" /run/bastion/accounts.conf; then
+    die "unknown named 2FA account: $user"
+fi
 [ ! -e "$store/$user" ] || die "already enrolled: $user"
 temp=$(mktemp -d "$store/.enroll.XXXXXX")
 trap 'rm -rf "$temp"' EXIT

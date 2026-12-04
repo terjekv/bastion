@@ -32,7 +32,9 @@ install -d -m 0755 /run/bastion
 copy_public() {
     source=$1
     if [ -e "$source" ]; then
-        [ -f "$source" ] && [ ! -L "$source" ] || die "$source must be a regular file"
+        if [ ! -f "$source" ] || [ -L "$source" ]; then
+            die "$source must be a regular file"
+        fi
         install -m 0644 "$source" "$2"
     else
         install -m 0644 /dev/null "$2"
