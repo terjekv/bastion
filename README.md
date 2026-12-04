@@ -58,6 +58,45 @@ For a remote deployment, set `BIND_ADDRESS` and optionally `BIND_PORT` in `.env`
 - **Cryptography.** The gateway requires `mlkem768x25519-sha256` key exchange and `ssh-mldsa44-ed25519` signatures. A ProxyJump connection has two SSH handshakes. Configure the destination server and client for hybrid SSH as well when both hops require it.
 - **Container privileges.** OpenSSH starts with the privileges needed to chroot its pre-authentication process and switch UIDs and GIDs. Compose grants those three capabilities, enables `no-new-privileges`, and mounts the root filesystem read-only. Runtime files live in `/run` on tmpfs.
 
+## Protect a legacy appliance
+
+A Synology or QNAP NAS, an older switch, or another embedded Linux appliance may run a vendor-maintained SSH server that supports only classical cryptography. Put Bastion on a separate, maintained host with access to the appliance's management network. The admin workstation runs the modern SSH client. The appliance keeps its own SSH server, account and host key.
+
+For example, suppose the Docker host has `10.20.0.10` on the admin VPN and `10.30.0.10` on the management VLAN. The NAS listens at `10.30.0.40:22`. After enrolling the workstation's hybrid public key as described above, set these values in Bastion's `.env` and apply them with `docker compose up -d`.
+
+```dotenv
+BIND_ADDRESS=10.20.0.10
+BIND_PORT=22222
+PERMIT_OPEN=10.30.0.40:22
+```
+
+Allow admin VPN clients to reach the gateway on TCP 22222. On the appliance or management firewall, allow SSH only from the gateway's management-side source address. With the default Docker bridge this will normally be the Docker host's egress address (`10.30.0.10` here). Confirm it in the appliance's connection log before enforcing the rule. Close any direct WAN port forward and apply the same access policy to IPv6 if enabled.
+
+On the workstation, pin the gateway's host key under `[10.20.0.10]:22222` using the trusted Docker console, and verify the NAS host key through its console or an existing trusted record. Add both entries to `known_hosts`. Use the NAS account and identity already enrolled on the appliance in the second stanza.
+
+```sshconfig
+Host appliance-gate
+    HostName 10.20.0.10
+    Port 22222
+    User bastion
+    IdentityFile ~/.ssh/id_bastion
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+
+Host legacy-nas
+    HostName 10.30.0.40
+    Port 22
+    User nas-admin
+    IdentityFile ~/.ssh/id_nas
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+    ProxyJump appliance-gate
+```
+
+Run `ssh legacy-nas`. After applying the firewall rules, verify that this succeeds and that a direct connection from the same workstation (`nc -vz -w 3 10.30.0.40 22`) is blocked.
+
+The workstation negotiates two SSH sessions. Its connection to Bastion uses hybrid post-quantum SSH. Inside that tunnel, the workstation authenticates directly to the NAS. Traffic on the management VLAN has the protection negotiated with the appliance, which can still be classical. Keep vendor firmware current. If the appliance needs a client compatibility exception, scope it to its own `Host` stanza. [OpenSSH ProxyJump](https://man.openbsd.org/ssh_config#ProxyJump) · [OpenSSH legacy compatibility](https://www.openssh.org/legacy.html)
+
 ## Deploy and update
 
 The `Bastion image` workflow builds on native AMD64 and ARM64 runners. Each image must pass the SSH integration suite and Trivy scans. A successful main-branch push or weekly rebuild publishes a multi-platform image to `ghcr.io/terjekv/bastion`, including both SBOMs and build provenance.
