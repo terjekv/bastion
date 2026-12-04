@@ -1,0 +1,59 @@
+name: Promote stable release
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+  actions: read
+
+concurrency:
+  group: stable-image-promotion
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: '!github.event.release.prerelease'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify the candidate and promote its image index
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "Expected a stable vMAJOR.MINOR.PATCH tag."; exit 1; }
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          notes=$(jq -r '.release.body' "$GITHUB_EVENT_PATH" | tr -d '\r')
+          build=$(sed -nE 's/^Candidate: (build-[0-9]+-[0-9]+)$/\1/p' <<< "$notes")
+          [[ "$build" =~ ^build-([0-9]+)-([0-9]+)$ ]] || { echo "Missing or ambiguous Candidate line."; exit 1; }
+          attempt="repos/$GITHUB_REPOSITORY/actions/runs/${BASH_REMATCH[1]}/attempts/${BASH_REMATCH[2]}"
+          gh api "$attempt" | jq -e --arg sha "$GITHUB_SHA" '
+            .head_sha == $sha and .head_branch == "main" and .conclusion == "success" and
+            .path == ".github/workflows/image.yml" and
+            (.event == "push" or .event == "schedule" or .event == "workflow_dispatch")'
+          digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:$build")
+          grep -Fxq "Image: $image@$digest" <<< "$notes" || { echo "Release digest does not match the candidate."; exit 1; }
+
+          version="$image:${TAG#v}"
+          if existing=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$version" 2>inspect.err); then
+            [[ "$existing" == "$digest" ]] || { echo "$version already identifies a different digest."; exit 1; }
+          elif grep -Eqi 'manifest unknown|not found|404' inspect.err; then
+            docker buildx imagetools create --tag "$version" "$image@$digest"
+          else
+            cat inspect.err >&2
+            exit 1
+          fi
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" == "$TAG" ]]; then
+            docker buildx imagetools create --tag "$image:latest" "$image@$digest"
+          fi
+          echo "Promoted $version at $digest." >> "$GITHUB_STEP_SUMMARY"

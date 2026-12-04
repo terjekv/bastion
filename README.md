@@ -75,27 +75,18 @@ Dependabot checks the Alpine base image and GitHub Actions weekly. The weekly cl
 
 ## Cut a stable release
 
-Start the hardened series at **v2.0.0**. Use a patch release for compatible fixes and security rebuilds, a minor release for compatible features, and a major release for breaking changes to authentication, forwarding, or deployment. Promote security fixes promptly. [Semantic Versioning](https://semver.org/)
+The hardened series starts at **v2.0.0**. Use a patch version for compatible fixes and security rebuilds, a minor version for compatible features, and a major version for breaking changes to authentication, forwarding, or deployment. Record user-visible changes and upgrade steps in the [changelog](CHANGELOG.md) before pushing the release commit. [Semantic Versioning](https://semver.org/)
 
-1. Select a successful `Bastion image` run on `main`. Copy its full source commit and multi-platform digest from the run summary. A scheduled rebuild can have a new digest at the same commit.
-2. Choose an unused version. Sign in to GHCR with package write access and to the GitHub CLI with repository write access. From a checkout of this repository, promote the tested digest and create the GitHub Release at the recorded commit.
+1. Select a successful `Bastion image` run on `main`. Copy the source commit, build tag and full multi-platform digest from its summary. A scheduled rebuild can have a new digest at the same commit.
+2. Prepare release notes from the changelog entry. End the notes with these two plain-text lines, substituting the values from the selected run. Save the notes to a temporary file.
 
-   ```sh
-   version=2.0.0
-   commit='<full commit SHA from the run>'
-   digest='sha256:<index digest from the same run>'
-   image=ghcr.io/terjekv/bastion
-
-   docker buildx imagetools create --tag "$image:$version" "$image@$digest" &&
-     gh release create "v$version" --target "$commit" --title "v$version" \
-       --generate-notes --notes "Container image: \`$image@$digest\`"
+   ```text
+   Candidate: build-<run-id>-<attempt>
+   Image: ghcr.io/terjekv/bastion@sha256:<index-digest>
    ```
 
-3. For the newest stable release, advance `latest` to that same digest. A backport receives only its own version tag. Keep published version tags fixed. If a release needs a correction, publish the next patch version.
-
-   ```sh
-   docker buildx imagetools create --tag "$image:latest" "$image@$digest"
-   ```
+3. Publish a stable GitHub Release with an unused tag at the selected commit. For example, run `gh release create v2.0.0 --target <full-commit-sha> --title v2.0.0 --notes-file <notes-file> --latest`. Use `--latest=false` for a backport.
+4. Check the **Promote stable release** workflow. It verifies the named CI run and digest, then tags that exact image index with the version (for example, `:2.0.0`). It also moves `:latest` when GitHub marks this release as latest. Promotion preserves both architectures and their attestations. Keep published version tags fixed and issue a new patch version for a correction.
 
 ## Run the integration tests
 

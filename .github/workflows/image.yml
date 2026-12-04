@@ -112,5 +112,5 @@ jobs:
           if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
             docker buildx imagetools create --tag "$image:edge" "$image@$digest"
           fi
-          printf 'Commit `%s`\n\nBuild `%s:%s`\n\nDeploy `%s@%s`\n' \
+          printf 'Commit %s\n\nBuild %s:%s\n\nDeploy %s@%s\n' \
             "$GITHUB_SHA" "$image" "$version" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
