@@ -33,14 +33,11 @@ copy_public() {
     source=$1
     if [ -e "$source" ]; then
         [ -f "$source" ] || die "$source must be a regular file"
-        # The named deployment also mounts private TOTP state. Limit its key
-        # inputs to the public mount, including symlinks used by secret stores.
-        if [ "$daemon" = /usr/sbin/sshd.pam ]; then
-            case "$(realpath "$source")" in
-                "$access"/*) ;;
-                *) die "$source must resolve within $access" ;;
-            esac
-        fi
+        source=$(realpath "$source")
+        case "$source" in
+            "$access"/*) ;;
+            *) die "$1 must resolve within $access" ;;
+        esac
         install -m 0644 "$source" "$2"
     else
         install -m 0644 /dev/null "$2"
@@ -55,44 +52,36 @@ daemon=/usr/sbin/sshd
 if [ "${0##*/}" = bastion-totp ]; then
     daemon=/usr/sbin/sshd.pam
     set -- "$@" -o UsePAM=yes -o KbdInteractiveAuthentication=yes \
-        -o AuthenticationMethods=publickey,keyboard-interactive:pam \
-        -o AuthorizedKeysFile=/run/bastion/users/%u/authorized_keys
+        -o AuthenticationMethods=publickey,keyboard-interactive:pam
     chmod 0700 /var/lib/bastion/totp
-    install -d -m 0755 /run/bastion/users
-    copy_public "$access/user_ca.pub" /run/bastion/trusted_user_ca_keys
-    : > "$accounts"
-    uid=10000
-    for directory in "$access"/users/*; do
-        [ -d "$directory" ] || continue
-        [ ! -L "$directory" ] || die "unexpected user directory symlink"
-        user=${directory##*/}
-        case "$user" in
-            [!a-z]*|*[!a-z0-9_-]*) die "invalid gateway username: $user" ;;
-        esac
-        if [ "${#user}" -gt 32 ] || id "$user" >/dev/null 2>&1; then
-            die "reserved or invalid username: $user"
-        fi
-        # UIDs are used only for runtime accounts. All persisted secrets belong to root.
-        if [ "$uid" -ge 65534 ] || id "$uid" >/dev/null 2>&1; then
-            die "gateway UID unavailable: $uid"
-        fi
-        printf '%s:*:%s:4096::/var/empty:/sbin/nologin\n' "$user" "$uid" >> /run/bastion-passwd
-        uid=$((uid + 1))
-        install -d -m 0755 "/run/bastion/users/$user"
-        keyfile=/run/bastion/users/$user/authorized_keys
-        copy_public "$directory/authorized_keys" "$keyfile"
-        [ -s "$keyfile" ] || [ -s /run/bastion/trusted_user_ca_keys ] || die "no key or CA for $user"
-        printf 'AllowUsers %s\n' "$user" >> "$accounts"
-    done
-    [ -s "$accounts" ] || die "create a named account under access/users/"
-else
-    printf 'AllowUsers bastion\n' > "$accounts"
-    for name in authorized_keys trusted_user_ca_keys; do
-        copy_public "$access/$name" "/run/bastion/$name"
-    done
-    [ -s /run/bastion/authorized_keys ] || [ -s /run/bastion/trusted_user_ca_keys ] ||
-        die "mount authorized_keys or trusted_user_ca_keys under /etc/bastion/access"
 fi
+install -d -m 0755 /run/bastion/users
+copy_public "$access/user_ca.pub" /run/bastion/trusted_user_ca_keys
+: > "$accounts"
+uid=10000
+for directory in "$access"/users/*; do
+    [ -d "$directory" ] || continue
+    [ ! -L "$directory" ] || die "unexpected user directory symlink"
+    user=${directory##*/}
+    case "$user" in
+        bastion|[!a-z]*|*[!a-z0-9_-]*) die "invalid gateway username: $user" ;;
+    esac
+    if [ "${#user}" -gt 32 ] || id "$user" >/dev/null 2>&1; then
+        die "reserved or invalid username: $user"
+    fi
+    # UIDs are used only for runtime accounts. All persisted secrets belong to root.
+    if [ "$uid" -ge 65534 ] || id "$uid" >/dev/null 2>&1; then
+        die "gateway UID unavailable: $uid"
+    fi
+    printf '%s:*:%s:4096::/var/empty:/sbin/nologin\n' "$user" "$uid" >> /run/bastion-passwd
+    uid=$((uid + 1))
+    install -d -m 0755 "/run/bastion/users/$user"
+    keyfile=/run/bastion/users/$user/authorized_keys
+    copy_public "$directory/authorized_keys" "$keyfile"
+    [ -s "$keyfile" ] || [ -s /run/bastion/trusted_user_ca_keys ] || die "no key or CA for $user"
+    printf 'AllowUsers %s\n' "$user" >> "$accounts"
+done
+[ -s "$accounts" ] || die "enroll at least one named user under access/users/"
 
 keys=/var/lib/bastion/host-keys
 host_key=$keys/ssh_host_mldsa44_ed25519_key

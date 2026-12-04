@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Added optional, deployment-wide two-factor authentication for named gateway accounts. Each new SSH connection requires a hybrid key or certificate and a personal TOTP code. Administrators enroll authenticators through a private console QR code. The default deployment continues to accept hybrid keys and certificates for the shared account.
+- **Breaking change.** Every gateway user must be enrolled by name, including key-only users. Replace the shared `bastion` login and top-level access files with per-person public keys or named certificate principals. Both modes use the same enrollments. [Upgrade instructions](docs/operations.md#named-enrollment)
+- Added optional, deployment-wide TOTP. Administrators enroll each person's phone through a private console QR code. Each new SSH connection then requires their hybrid key or certificate and their personal code.
 
 ## 2.0.1 — 2026-12-04
 

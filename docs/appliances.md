@@ -1,12 +1,12 @@
 # Protect a vendor-maintained SSH server
 
-Both examples use the [published-image quick start](../README.md#quick-start-with-the-published-image). Enroll a hybrid gateway key. Keep the appliance's user identity on the workstation and verify the appliance host key through its console or a trusted existing record. The workstation runs both SSH clients. Nothing needs to be installed in the appliance's SSH service.
+Both examples use the [quick start](../README.md#quick-start). Enroll a hybrid gateway key under the person's gateway username. Keep the appliance's user identity on the workstation and verify the appliance host key through its console or a trusted existing record. The workstation runs both SSH clients. Nothing needs to be installed in the appliance's SSH service.
 
 ## Same-host appliance
 
 Choose this layout when the NAS has a suitable Linux container runtime. In the example, the NAS owns `192.168.1.20`, its native SSH server listens there on port 22, and its Bastion container is published on port 22222. The outer hybrid connection covers the physical LAN. Once Bastion unwraps it, the inner, potentially classical SSH traffic needs to travel only across the virtual bridge to the NAS's own network stack.
 
-Keep the release image setting from `.env.example` and edit these entries in `.env` on the NAS. Run `docker compose up -d` to apply them.
+Use the named-enrollment image from the quick start and edit these entries in `.env` on the NAS. Run `docker compose up -d` to apply them.
 
 ```dotenv
 BIND_ADDRESS=192.168.1.20
@@ -23,7 +23,7 @@ Add these entries to the workstation's `~/.ssh/config`. Substitute the appliance
 Host appliance-gate
     HostName 192.168.1.20
     Port 22222
-    User bastion
+    User alice
     IdentityFile ~/.ssh/id_bastion
     IdentitiesOnly yes
     StrictHostKeyChecking yes
@@ -42,7 +42,7 @@ Host legacy-nas
     ProxyJump appliance-gate
 ```
 
-For a [2FA deployment](two-factor.md), set `User alice` (your named gateway account) in `Host appliance-gate`. Keep `User nas-admin` or your native appliance login in `Host legacy-nas`. A password-only NAS can use `PreferredAuthentications password` in the destination stanza. A classical destination using standard client algorithms needs no exception. If a vendor requires a disabled algorithm, enable only that algorithm for that destination. Keep both host keys pinned. [OpenSSH legacy options](https://www.openssh.org/legacy.html)
+Use your enrolled gateway name in `Host appliance-gate` and your native appliance login in `Host legacy-nas`. A [2FA deployment](two-factor.md) also prompts for the gateway user's code. A password-only NAS can use `PreferredAuthentications password` in the destination stanza. A classical destination using standard client algorithms needs no exception. If a vendor requires a disabled algorithm, enable only that algorithm for that destination. Keep both host keys pinned. [OpenSSH legacy options](https://www.openssh.org/legacy.html)
 
 1. Test an independent recovery path, such as a local console or separately restricted management interface, before changing the NAS firewall.
 2. Allow the administrator's LAN or VPN to reach TCP 22222. Connect with `ssh -vv legacy-nas`. In the native SSH log, identify the actual bridge source of the successful appliance login.

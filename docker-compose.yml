@@ -1,6 +1,7 @@
 services:
   bastion:
     image: ${BASTION_IMAGE:-bastion:local}
+    entrypoint: /usr/local/sbin/bastion-named
     restart: unless-stopped
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${BIND_PORT:-22222}:2222"

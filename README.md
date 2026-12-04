@@ -20,7 +20,7 @@ With `ProxyJump`, the workstation makes **two SSH connections**. Bastion termina
 | Forward arbitrary TCP traffic | Forwarding is denied by default. Enrolled users can connect to explicitly allowed endpoints. A permitted port can carry any TCP protocol. |
 | Compromise the destination appliance or Docker host | Bastion provides no protection against either compromise. The destination handles plaintext, and a Docker host administrator controls the gateway and its keys. |
 
-## Quick start with the published image
+## Quick start
 
 This example runs Docker and the SSH client on the same workstation, with Bastion bound to loopback. For a remote gateway, keep the private key on the workstation and transfer only its public half. Use the appliance guides below for network placement.
 
@@ -32,23 +32,23 @@ ssh -Q kex | grep -Fx mlkem768x25519-sha256
 ssh -Q key | grep -Fx ssh-mldsa44-ed25519
 ```
 
-**2. Choose gateway authentication.** This quick start uses key-only access. To require a personal authenticator-app code for every gateway user, follow the [named 2FA deployment and QR enrollment guide](docs/two-factor.md). For key-only access, give the new private key a passphrase. Keep an existing enrolled key if you already have one.
+**2. Enroll each gateway user.** The administrator creates one directory under `access/users/` for each person. Use `alice` below as an example and give each user their own hybrid key. Keep the private key on the workstation and protect it with a passphrase. Each line in Alice's `authorized_keys` authorizes a key for her account. Certificate enrollment and migration from the shared login are covered in [operations](docs/operations.md#named-enrollment).
 
 ```sh
 git clone https://github.com/terjekv/bastion.git
 cd bastion
 cp .env.example .env
-mkdir -p ~/.ssh access
-chmod 0755 access
+mkdir -p ~/.ssh access/users/alice
+chmod 0755 access access/users access/users/alice
 ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_bastion
-install -m 0644 ~/.ssh/id_bastion.pub access/authorized_keys
+install -m 0644 ~/.ssh/id_bastion.pub access/users/alice/authorized_keys
 ```
 
-**3. Allow one destination and start Bastion.** The example environment pins the published multi-platform image by digest. Edit `PERMIT_OPEN` in `.env` to contain your actual destination, for example `10.30.0.40:22`. The Docker container must be able to reach that address.
+**3. Allow one destination and start Bastion.** Build this checkout on the Docker host for named enrollment. The published v2.0.1 release uses the earlier shared-account layout and has its own [versioned quick start](https://github.com/terjekv/bastion/blob/v2.0.1/README.md). Set `PERMIT_OPEN` in `.env` to a destination reachable from the container, such as `10.30.0.40:22`. To require a personal code as well as the enrolled key, enable the [TOTP overlay](docs/two-factor.md) before starting.
 
 ```sh
-docker compose pull
-docker compose up -d
+docker build -t bastion:local .
+docker compose up -d --pull never
 docker compose logs bastion
 ```
 
@@ -65,7 +65,7 @@ host_key=$(docker compose exec -T bastion ssh-keygen -y -f /var/lib/bastion/host
 Host bastion
     HostName 127.0.0.1
     Port 22222
-    User bastion
+    User alice
     IdentityFile ~/.ssh/id_bastion
     IdentitiesOnly yes
     StrictHostKeyChecking yes

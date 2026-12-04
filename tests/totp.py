@@ -76,7 +76,7 @@ state = Path(workdir, "test-seeds")
 if "--after-recreate" in sys.argv:
     alice, used = state.read_bytes().splitlines()
     jump("alice", used.decode(), False)
-    # Both used-code state and the 3-attempt/30-second limit survive recreation.
+    # Wait for a new code and a fresh attempt window.
     time.sleep(31)
     jump("alice", code(alice), True)
 else:
@@ -92,4 +92,7 @@ else:
     jump("bob", code(bob), True)
     used = code(alice)
     jump("alice", used, True)
+    # Pair each mismatched identity with a valid code for the requested account.
+    jump("mismatch", code(alice, 1), False)
+    jump("wrong-key", code(bob, 1), False)
     state.write_bytes(alice + b"\n" + used.encode())

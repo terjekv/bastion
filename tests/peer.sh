@@ -4,17 +4,15 @@ set -eu
 apk add --no-cache openssh-client >/dev/null
 install -d -m 0700 /root/.ssh
 cd /root/.ssh
-for name in user ca certified; do
+for name in alice_key bob_key ca certified; do
     ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$name"
 done
 ssh-keygen -q -t ed25519 -N '' -f classical
 ssh-keygen -q -t ed25519 -N '' -f destination_host
-cat user.pub classical.pub > authorized_keys
+cat alice_key.pub classical.pub > authorized_keys
 chmod 0600 authorized_keys
-ssh-keygen -qs ca -I accepted -n bastion -V -1m:+1h certified.pub
-mv certified-cert.pub accepted.pub
-ssh-keygen -qs ca -I rejected -n another-user -V -1m:+1h certified.pub
-mv certified-cert.pub rejected.pub
+ssh-keygen -qs ca -I absent -n absent -V -1m:+1h certified.pub
+mv certified-cert.pub absent.pub
 ssh-keygen -qs ca -I bob -n bob -V -1m:+1h certified.pub
 mv certified-cert.pub bob.pub
 
@@ -35,42 +33,34 @@ ASKPASS
 chmod 0700 /tmp/askpass
 
 cat > config <<'CONFIG'
-Host alice bob unenrolled mismatch
+Host alice bob bob-key mismatch wrong-key shared absent classical
     BatchMode no
     NumberOfPasswordPrompts 1
     HostName bastion
     Port 2222
-Host alice unenrolled
-    IdentityFile /root/.ssh/user
-Host alice
+Host alice wrong-key shared
+    IdentityFile /root/.ssh/alice_key
+Host alice mismatch classical
     User alice
-Host bob
+Host bob bob-key wrong-key
     User bob
-Host unenrolled
-    User unenrolled
-Host bob mismatch
+Host bob-key
+    IdentityFile /root/.ssh/bob_key
+Host bob mismatch absent
     IdentityFile /root/.ssh/certified
+Host bob mismatch
     CertificateFile /root/.ssh/bob.pub
-Host mismatch
-    User alice
+Host shared
+    User bastion
+Host absent
+    User absent
+    CertificateFile /root/.ssh/absent.pub
 Host *
     UserKnownHostsFile /root/.ssh/known_hosts
     StrictHostKeyChecking yes
     IdentitiesOnly yes
     BatchMode yes
     ConnectTimeout 5
-Host jump cert wrong classical
-    HostName bastion
-    Port 2222
-    User bastion
-Host jump
-    IdentityFile /root/.ssh/user
-Host cert wrong
-    IdentityFile /root/.ssh/certified
-Host cert
-    CertificateFile /root/.ssh/accepted.pub
-Host wrong
-    CertificateFile /root/.ssh/rejected.pub
 Host classical
     IdentityFile /root/.ssh/classical
 Host destination
@@ -78,5 +68,5 @@ Host destination
     Port 2223
     User target
     IdentityFile /root/.ssh/classical
-    ProxyJump jump
+    ProxyJump alice
 CONFIG

@@ -1,15 +1,23 @@
 # Operating Bastion
 
+## Named enrollment
+
+Gateway login requires an administrator to enroll the person in `access/users/USERNAME/`. Use a lowercase letter first, then lowercase letters, digits, underscores or hyphens, up to 32 characters total. The name `bastion` and system account names are reserved. Limit write access to gateway administrators. Make `access/`, `users/` and each account directory traversable and readable by the container (mode 0755).
+
+- **Raw keys.** Install the person's public hybrid keys in their own `authorized_keys` file, one per line (mode 0644). Each person keeps their private keys on their workstation.
+- **Certificates.** Put the trusted hybrid CA's public key in `access/user_ca.pub` (mode 0644). Create the person's account directory and issue them a hybrid user certificate with their gateway username as its principal. A certificate-only account can have an empty directory.
+- **Apply changes.** Run `docker compose restart bastion` after enrolling or removing users, rotating keys or changing CA trust. This disconnects existing clients. To remove access, move the person's account directory outside `access/users/`. If using TOTP, also [remove their enrollment](two-factor.md#recovery-and-removal).
+
+**Upgrading from v2.0.1.** Identify the owner of each old key and enroll it in their account. Have each holder of a shared private key generate a personal key. For CA users, install the public CA as `access/user_ca.pub` and reissue certificates with personal principals. Change each workstation's gateway `User` setting to the enrolled name. Retire the old top-level `authorized_keys` and `trusted_user_ca_keys` from the mount. Recreate the service with the new image and Compose file under the same project name to keep its host-key volume. Verify a named jump and the gateway fingerprint from a trusted console before closing your management session.
+
 ## Access and forwarding
 
 The deployment uses the root [Compose file](../docker-compose.yml) and [.env.example](../.env.example). `BASTION_IMAGE` selects the image. `BIND_ADDRESS` and `BIND_PORT` select the published host socket. `PERMIT_OPEN` and `PERMIT_LISTEN` control the gateway's forwarding policy. After editing `.env`, run `docker compose up -d` to recreate the service with the new settings.
 
 | Control | Operational boundary |
 | --- | --- |
-| Authorized users | In the default key-only mode, put one hybrid public key per line in `access/authorized_keys` for the shared `bastion` account. The optional [2FA deployment](two-factor.md) uses named accounts. Both modes apply the deployment's destination allowlist. Each destination enforces its own accounts and permissions. |
-| User certificates | For key-only mode, put trusted hybrid CA public keys in `access/trusted_user_ca_keys` and issue certificates with principal `bastion`. In 2FA mode, use `access/user_ca.pub` and the person's gateway username as principal. Keep the signing key on the CA system. |
+| Gateway authentication | The default requires the named user's hybrid key or certificate. The optional [2FA deployment](two-factor.md) additionally requires their personal TOTP code. Each destination enforces its own accounts and permissions. |
 | Revocation and expiry | Removing a CA removes that trust path for **all** its certificates. The image has no configured OpenSSH Key Revocation List (KRL) for revoking an individual certificate. Expiry prevents a new authentication, but an established connection can continue forwarding. Check for other authorization paths, including a directly enrolled key. |
-| Applying access changes | Bastion copies the mounted public files into `/run` at startup. Use mode 0755 on `access/` and 0644 on its public files. After changing a key or CA, run `docker compose restart bastion`. The restart reloads access files and disconnects existing clients. |
 | Destination and DNS | `PERMIT_OPEN` accepts exact space-separated `host:port` entries, including `[IPv6]:port`. The allowlist matches the name the client requests. When it matches a DNS name, the gateway then resolves that name, so a changed DNS answer can change the address reached. Use literal IPs or trusted DNS with egress filtering where the address is security-sensitive. |
 | Protocol | Each allowed endpoint accepts a TCP byte stream. The gateway does not inspect it to require SSH. The client must verify the destination's identity. |
 | Reverse listeners | `PERMIT_LISTEN=none` by default. To allow a loopback listener **inside the container**, set `PERMIT_LISTEN=localhost:4444` and use `ssh -N -o ExitOnForwardFailure=yes -R localhost:4444:127.0.0.1:8080 bastion`. Here the client connects the reverse stream to port 8080 on the workstation. |

@@ -22,6 +22,6 @@ docker build -t bastion:local .
 sh tests/smoke.sh bastion:local
 ```
 
-The suite creates a disposable Compose project with a classical-only SSH destination. It checks both handshakes, raw key and certificate authentication, forward allowlists, rejection of shell access, CA removal and host identity across recreation. It drives the interactive QR enrollment in a test terminal and exercises named 2FA, mismatched factors, replay rejection and switching back to key-only access.
+The suite creates a disposable Compose project with a classical-only SSH destination. It checks named key and certificate enrollment, shared-login rejection, both handshakes, forward allowlists, rejection of shell access, CA removal and host identity across recreation. It drives interactive phone enrollment, checks mismatched credentials and replay rejection, and switches back to the same named key-only accounts.
 
 To deploy a local build with Compose, set `BASTION_IMAGE=bastion:local` in `.env` and run `docker compose up -d --pull never`. When publishing a new stable version, update the version and index digest in [.env.example](../.env.example) once promotion completes.
