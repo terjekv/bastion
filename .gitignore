@@ -1,4 +1,3 @@
-.*
-!.github
-!.gitignore
-!.gitlab-ci.yml
+/access/
+/.env
+.DS_Store

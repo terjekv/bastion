@@ -1,205 +1,102 @@
-# Bastion — jump host (gate) based on OpenSSH Server (sshd)
+# Bastion
 
-> A [bastion host](https://en.wikipedia.org/wiki/Bastion_host) is a
-special purpose computer on a network specifically designed and
-configured to withstand attacks. The computer generallyhosts a single
-application, for example a proxy server, and all otherservices are
-removed or limited to reduce the threat to the computer. It is hardened
-in this manner primarily due to its location and purpose,which is
-either on the outside of a firewall or in a demilitarized zone (`DMZ`)
-and usually involves access from untrusted networks orcomputers. 
+A forwarding-only OpenSSH jump host for Linux AMD64 and ARM64. The gateway requires hybrid post-quantum SSH for key exchange, host identity, user keys, and certificate authorities. Forwarding is closed until an operator lists a destination.
 
----
+## Run locally
 
-![AWS Bastion](docs/bastion_host.png)
+Use OpenSSH 10.6p2 or newer on the client. Generate a passphrase-protected key on your workstation and copy its public half into the access directory.
 
-## Useful cases
-
-[Bastion](https://hub.docker.com/r/binlab/bastion) is an isolated
-`Docker` image that can work as a link between `Public` and `Private`
-network. It can be also useful for reverse `SSH` tunneling for a host
-behind a `NAT`. This image based on `Alpine Linux` last version.
-
-## Usage
-
-###  Describing ENV variables
-
-* `PUBKEY_AUTHENTICATION [true | false]` - Specifies whether public key authentication is allowed. The default is `true`. Note that this option applies to protocol version 2 only.
-
-* `AUTHORIZED_KEYS [/relative/or/not/path/to/file]` - Specifies the file that contains the public keys that can be used for user authentication. `AUTHORIZED_KEYS` may contain tokens of the form `%T` which are substituted during connection setup. The following tokens are defined: `%%` is replaced by a literal `%`, `%h` is replaced by the home directory of the user being authenticated, and `%u` is replaced by the username of that user. After expansion, `AUTHORIZED_KEYS` is taken to be an absolute path or one relative to the user's home directory. The default file is `authorized_keys` and the default home directory is `/var/lib/bastion` and should be present by Docker volume mount by `-v $PWD/authorized_keys:/var/lib/bastion/authorized_keys:ro`.
-
-* `TRUSTED_USER_CA_KEYS [/full/path/to/file]` - Specifies a file containing public keys of certificate authorities that are trusted to sign user certificates for authentication, or none to not use one. Keys are listed one per line; empty lines and comments starting with `#` are allowed. If a certificate is presented for authentication and has its signing CA key listed in this file, then it may be used for authentication for any user listed in the certificate's principals list. Note that certificates that lack a list of principals will not be permitted for authentication using `TRUSTED_USER_CA_KEYS`. Directive `AuthorizedPrincipalsFile` hardcoded to `/etc/ssh/auth_principals/%u` and in time of build and generated one principals file for presented user - `/etc/ssh/auth_principals/bastion` with the one row `bastion`, and this principal should be listed in the certificate's principals list.
-
-* `GATEWAY_PORTS [true | false]` - Specifies whether remote hosts are allowed to connect to ports forwarded for the client. By default, `sshd` binds remote port forwardings to the loopback address. This prevents other remote hosts from connecting to forwarded ports. `GATEWAY_PORTS` can be used to specify that `sshd` should allow remote port forwardings to bind to non-loopback addresses, thus allowing other hosts to connect. The argument may be `false` to force remote port forwardings to be available to the local host only, `true` to force remote port forwardings to bind to the wildcard address. The default is `false`.
-
-* `PERMIT_TUNNEL [true | false]` - Specifies whether `tun` device forwarding is allowed. The argument must be `true` or `false`. Specifying `true` permits both `point-to-point` (layer 3) and `ethernet` (layer 2). The default is `false`.
-
-* `X11_FORWARDING [true | false]` - Specifies whether `X11` forwarding is permitted. The argument must be `true` or `false`. The default is `false`.
-
-* `TCP_FORWARDING [true | false]` - Specifies whether `TCP` forwarding is permitted. The default is `true`. Note that disabling `TCP` forwarding does not improve security unless users are also denied shell access, as they can always install their own forwarders.
-
-* `AGENT_FORWARDING [true | false]` - Specifies whether `ssh-agent` forwarding is permitted. The default is `true`. Note that disabling agent forwarding does not improve security unless users are also denied shell access, as they can always install their own forwarders.
-
-* `LISTEN_ADDRESS [0.0.0.0]` - Specifies the local addresses should listen on. By default it **0.0.0.0**. Useful when Docker container runs in `Host mode`
-
-* `LISTEN_PORT [22]` - Specifies the port number that listens on. The default is **22**. Useful when Docker container runs in `Host mode`
-
-###  Run Bastion and `expose` port `22222` to outside a host machine
-
-The container assumes your `authorized_keys` file with `644` permissions and mounted under `/var/lib/bastion/authorized_keys`.
-
-Docker example:
-
-```shell
-$ docker volume create bastion
-$ docker run -d \
-    --name bastion \
-    --hostname bastion \
-    --restart unless-stopped \
-    -v $PWD/authorized_keys:/var/lib/bastion/authorized_keys:ro \
-    -v bastion:/usr/etc/ssh:rw \
-    --add-host docker-host:172.17.0.1 \
-    -p 22222:22/tcp \
-    -e "PUBKEY_AUTHENTICATION=true" \
-    -e "GATEWAY_PORTS=false" \
-    -e "PERMIT_TUNNEL=false" \
-    -e "X11_FORWARDING=false" \
-    -e "TCP_FORWARDING=true" \
-    -e "AGENT_FORWARDING=true" \
-    binlab/bastion
+```sh
+mkdir -p ~/.ssh access
+ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_bastion
+cp ~/.ssh/id_bastion.pub access/authorized_keys
+docker build -t bastion:local .
 ```
 
-Docker-compose example:
+Set the hosts and ports the gateway may reach in a project-local `.env`. Supply DNS names or addresses reachable **from the container**. The SSH client's destination name must match the allowlist entry.
 
-```yaml
-version: "3.6"
-services:
-  bastion:
-    image: binlab/bastion
-    container_name: bastion
-    hostname: bastion
-    restart: unless-stopped
-    expose:
-      - 22/tcp
-    ports:
-      - 22222:22/tcp
-    environment:
-      PUBKEY_AUTHENTICATION: "true"
-      GATEWAY_PORTS: "false"
-      PERMIT_TUNNEL: "false"
-      X11_FORWARDING: "false"
-      TCP_FORWARDING: "true"
-      AGENT_FORWARDING: "true"
-    volumes:
-      - $PWD/authorized_keys:/var/lib/bastion/authorized_keys:ro
-      - bastion:/usr/etc/ssh:rw
-    extra_hosts:
-      - docker-host:172.17.0.1
-    networks:
-      - bastion
-
-networks:
-  bastion:
-    driver: bridge
-    
-volumes:
-  bastion:
+```dotenv
+PERMIT_OPEN=app.internal.example:22
 ```
 
-_* When you are run `Bastion` container first time it generates `dsa`, `ecdsa`, `ed25519` and `rsa` key pair and saves them in permanent volume `bastion`, When you need to regenerate key pair, you should remove volume `bastion`._
+Start the gateway. It listens on the host's loopback interface at port 22222 by default. Once the logs show `Server listening`, read the host public key through the trusted Docker console and add it to the client's known hosts before connecting.
 
-### 1. Connect to  `Bastion`
-
----
-
-* Add your user to group `docker` to have possibility run `docker-compose` and `docker` from your user without `sudo`. After you should re-login or open a new terminal window.
-
-```shell
-$ sudo usermod -aG docker <your_user>
+```sh
+docker compose up -d
+docker compose logs bastion
 ```
 
-* Create custom work dir e.g. `docker`, enter to it and clone repository
-
-```shell
-$ mkdir $HOME/docker 
-$ cd $HOME/docker
-$ git clone https://github.com/binlab/docker-bastion.git
-$ cd docker-bastion
+```sh
+host_key=$(docker compose exec -T bastion ssh-keygen -y -f /var/lib/bastion/host-keys/ssh_host_mldsa44_ed25519_key)
+printf '[127.0.0.1]:22222 %s\n' "$host_key" >> ~/.ssh/known_hosts
 ```
 
-* Generate `rsa` pair (if you have one, skip this)
+Add the jump host to `~/.ssh/config`. Your destination uses its own SSH account, identity, and trusted host key.
 
-```shell
-$ ssh-keygen -t rsa -b 4096 -C "your_email@example.com" -f $HOME/.ssh/id_rsa
+```sshconfig
+Host bastion
+    HostName 127.0.0.1
+    Port 22222
+    User bastion
+    IdentityFile ~/.ssh/id_bastion
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
 ```
 
-* Add `rsa` public key to `.bastion_keys` file
-
-```shell
-$ cat $HOME/.ssh/id_rsa.pub > $PWD/.bastion_keys
+```sh
+ssh -J bastion deploy@app.internal.example
 ```
 
-* Run [`docker-compose.yml`](docker-compose.yml) configuration - `bastion` & `docker-ssh`
+For a remote deployment, set `BIND_ADDRESS` and optionally `BIND_PORT` in `.env`. Use the corresponding hostname and port in the client's configuration and known-hosts entry. The named `host-keys` volume holds the gateway's private identity. Back it up securely and keep it when recreating the service.
 
-```shell
-$ docker-compose up
-```
+## Access and forwarding policy
 
-* And then you are can connect to it (in another terminal window)
+- **User keys.** Put one hybrid public key per line in `access/authorized_keys`. For CA authentication, put the hybrid CA's public key in `access/trusted_user_ca_keys`. Either file can be used alone. Make the directory traversable and the public files readable by the container (typically modes 0755 and 0644). Issue time-limited hybrid user certificates with the principal `bastion`. Keep the CA private key on the signing system. Each startup snapshots the mounted public files with trusted ownership. Run `docker compose restart bastion` after adding or revoking a credential. This also closes existing connections.
+- **Destinations.** `PERMIT_OPEN` accepts space-separated literal `host:port` entries, including `[IPv6]:port`. It defaults to `none`. A jump host does not require agent forwarding. Shells, command execution, SFTP, agent, X11, tunnel-device and Unix-socket forwarding are disabled.
+- **Reverse tunnels.** `PERMIT_LISTEN` defaults to `none`. For an explicit loopback listener inside the gateway, set it to `localhost:4444` and run `ssh -N -o ExitOnForwardFailure=yes -R localhost:4444:127.0.0.1:8080 bastion`. Run `docker compose up -d` after changing either forwarding list.
+- **Cryptography.** The gateway requires `mlkem768x25519-sha256` key exchange and `ssh-mldsa44-ed25519` signatures. A ProxyJump connection has two SSH handshakes. Configure the destination server and client for hybrid SSH as well when both hops require it.
+- **Container privileges.** OpenSSH starts with the privileges needed to chroot its pre-authentication process and switch UIDs and GIDs. Compose grants those three capabilities, enables `no-new-privileges`, and mounts the root filesystem read-only. Runtime files live in `/run` on tmpfs.
 
-```shell
-$ ssh -i $HOME/.ssh/id_rsa -p 22222 bastion@127.0.0.1
-```
+## Deploy and update
 
-* You should see like this:
+The `Bastion image` workflow builds on native AMD64 and ARM64 runners. Each image must pass the SSH integration suite and Trivy scans. A successful main-branch push or weekly rebuild publishes a multi-platform image to `ghcr.io/terjekv/bastion`, including both SBOMs and build provenance.
 
-```shell
-user@localhost:~$ ssh -p 22222 bastion@127.0.0.1
-The authenticity of host '[127.0.0.1]:22222 ([127.0.0.1]:22222)' can't be established.
-ECDSA key fingerprint is 
-SHA256:********************************************
-ECDSA key fingerprint is MD5:**:**:**:**:**:**:**:**:**:**:**:**:**:**:**:**.
-Are you sure you want to continue connecting (yes/no)? yes
-Warning: Permanently added '[127.0.0.1]:22222' (ECDSA) to the list of known hosts.
-Welcome to Alpine!
+| Reference | When to use it |
+| --- | --- |
+| `@sha256:<index-digest>` | Pin this in production. The same digest selects the correct image on either architecture. |
+| `:2.0.0` (example) | Select a stable release. Its GitHub Release records the corresponding digest and changes. |
+| `:latest` | Follow the most recent promoted stable release. |
+| `:edge` | Try the latest verified build of the current `main`, including scheduled security rebuilds. |
+| `:build-<run-id>-<attempt>` | Identify one CI build. Its run summary records the source commit and deployable digest. |
 
-The Alpine Wiki contains a large amount of how-to guides and general
-information about administrating Alpine systems.
-See <http://wiki.alpinelinux.org>.
+Set `BASTION_IMAGE=ghcr.io/terjekv/bastion@sha256:<index-digest>` in `.env`, then run `docker compose pull && docker compose up -d`. To roll back, restore the previous digest and repeat those commands. Both operations keep the host-key volume.
 
-You can setup the system with the command: setup-alpine
+Dependabot checks the Alpine base image and GitHub Actions weekly. The weekly clean build refreshes installed Alpine packages even when the Dockerfile hasn't changed. GitHub pauses scheduled workflows after 60 days of inactivity in a public repository. Re-enable the workflow under Actions and run it manually if the schedule has paused. [GitHub scheduling behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
-You may change this message by editing /etc/motd.
+## Cut a stable release
 
-bastion:~$ 
-```
+Start the hardened series at **v2.0.0**. Use a patch release for compatible fixes and security rebuilds, a minor release for compatible features, and a major release for breaking changes to authentication, forwarding, or deployment. Promote security fixes promptly. [Semantic Versioning](https://semver.org/)
 
-### 2. Connect to `Host` through `Bastion`
+1. Select a successful `Bastion image` run on `main`. Copy its full source commit and multi-platform digest from the run summary. A scheduled rebuild can have a new digest at the same commit.
+2. Choose an unused version. Sign in to GHCR with package write access and to the GitHub CLI with repository write access. From a checkout of this repository, promote the tested digest and create the GitHub Release at the recorded commit.
 
----
+   ```sh
+   version=2.0.0
+   commit='<full commit SHA from the run>'
+   digest='sha256:<index digest from the same run>'
+   image=ghcr.io/terjekv/bastion
 
-To achieve this you should add your private key to `SSH` agent and turn on `ForwardAgent` in `~/.ssh/config` or from a command line via flag `-A`
+   docker buildx imagetools create --tag "$image:$version" "$image@$digest" &&
+     gh release create "v$version" --target "$commit" --title "v$version" \
+       --generate-notes --notes "Container image: \`$image@$digest\`"
+   ```
 
-> -A option enables forwarding of the authentication agent connection.
->
-> It means that, it forwards your SSH auth schema to the remote host. > So you can use SSH over there as if you were on your local machine.
+3. For the newest stable release, advance `latest` to that same digest. A backport receives only its own version tag. Keep published version tags fixed. If a release needs a correction, publish the next patch version.
 
-* Add private key to `SSH` agent
+   ```sh
+   docker buildx imagetools create --tag "$image:latest" "$image@$digest"
+   ```
 
-```shell
-$ ssh-add $HOME/.ssh/id_rsa
-```
+## Run the integration tests
 
-* Test `Bastion` bridge in action
-
-```shell
-$ ssh -A -J bastion@127.0.0.1:22222 <your_user>@docker-host
-```
-
-### 3. Connect to another container with `SSH` through `Bastion`
-
----
-
-```shell
-$ ssh -A -J bastion@127.0.0.1:22222 bastion@docker-ssh
-```
+Build on your native Linux architecture and run `sh tests/smoke.sh bastion:local`. The suite creates a disposable Compose project, SSH destination, credentials, and host-key volume. It checks the negotiated algorithms, raw key and certificate authentication, forward allowlists, rejection of shell access, CA revocation, and host identity across recreation.

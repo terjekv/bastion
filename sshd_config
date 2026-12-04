@@ -1,0 +1,33 @@
+Port 2222
+HostKey /var/lib/bastion/host-keys/ssh_host_mldsa44_ed25519_key
+HostKeyAlgorithms ssh-mldsa44-ed25519
+KexAlgorithms mlkem768x25519-sha256
+PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519,ssh-mldsa44-ed25519-cert
+CASignatureAlgorithms ssh-mldsa44-ed25519
+
+AllowUsers bastion
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+AuthorizedKeysFile /run/bastion/authorized_keys
+TrustedUserCAKeys /run/bastion/trusted_user_ca_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PermitRootLogin no
+StrictModes yes
+
+MaxSessions 0
+AllowTcpForwarding local
+PermitOpen none
+PermitListen none
+AllowStreamLocalForwarding no
+GatewayPorts no
+AllowAgentForwarding no
+PermitTunnel no
+X11Forwarding no
+PermitTTY no
+PermitUserRC no
+
+LoginGraceTime 30
+MaxAuthTries 3
+LogLevel VERBOSE

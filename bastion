@@ -1,87 +1,57 @@
-#!/usr/bin/env sh
+#!/bin/sh
+set -efu
+umask 077
 
-HOST_KEYS_PATH_PREFIX="${HOST_KEYS_PATH_PREFIX:='/'}"
-HOST_KEYS_PATH="${HOST_KEYS_PATH:='/etc/ssh'}"
+die() { echo "bastion: $*" >&2; exit 1; }
 
-if [ "$PUBKEY_AUTHENTICATION" == "false" ]; then
-    CONFIG_PUBKEY_AUTHENTICATION="-o PubkeyAuthentication=no"
-else
-    CONFIG_PUBKEY_AUTHENTICATION="-o PubkeyAuthentication=yes"
+# Accept literal host:port entries only. sshd validates each address and port.
+check_endpoints() {
+    case "$1" in
+        none) return ;;
+        ''|*[!a-zA-Z0-9.:[\]_\ -]*) die "invalid forwarding list: $1" ;;
+    esac
+    for endpoint in $1; do
+        case "$endpoint" in
+            *:*) ;;
+            *) die "expected host:port: $endpoint" ;;
+        esac
+    done
+}
+
+permit_open=${PERMIT_OPEN:-none}
+permit_listen=${PERMIT_LISTEN:-none}
+check_endpoints "$permit_open"
+check_endpoints "$permit_listen"
+set -- -o "PermitOpen=$permit_open" -o "PermitListen=$permit_listen"
+if [ "$permit_listen" != none ]; then
+    set -- "$@" -o AllowTcpForwarding=yes
 fi
 
-if [ -n "$AUTHORIZED_KEYS" ]; then
-    CONFIG_AUTHORIZED_KEYS="-o AuthorizedKeysFile=$AUTHORIZED_KEYS"
-else
-    CONFIG_AUTHORIZED_KEYS="-o AuthorizedKeysFile=authorized_keys"
+# sshd requires trusted ownership. Snapshot the read-only public inputs at startup.
+install -d -m 0755 /run/bastion
+for name in authorized_keys trusted_user_ca_keys; do
+    source=/etc/bastion/access/$name
+    if [ -e "$source" ]; then
+        [ -f "$source" ] || die "$source must be a regular file"
+        install -m 0644 "$source" "/run/bastion/$name"
+    else
+        install -m 0644 /dev/null "/run/bastion/$name"
+    fi
+done
+[ -s /run/bastion/authorized_keys ] || [ -s /run/bastion/trusted_user_ca_keys ] ||
+    die "mount authorized_keys or trusted_user_ca_keys under /etc/bastion/access"
+
+keys=/var/lib/bastion/host-keys
+host_key=$keys/ssh_host_mldsa44_ed25519_key
+if [ ! -e "$host_key" ]; then
+    # Publish a complete key atomically, even if two instances share this volume.
+    temp=$(mktemp -d "$keys/.generate.XXXXXX")
+    trap 'rm -rf "$temp"' EXIT
+    ssh-keygen -q -t mldsa44-ed25519 -N '' -C bastion -f "$temp/host"
+    ln "$temp/host" "$host_key" || [ -f "$host_key" ]
+    rm -rf "$temp"
+    trap - EXIT
 fi
 
-if [ -n "$TRUSTED_USER_CA_KEYS" ]; then
-    CONFIG_TRUSTED_USER_CA_KEYS="-o TrustedUserCAKeys=$TRUSTED_USER_CA_KEYS"
-    CONFIG_AUTHORIZED_PRINCIPALS_FILE="-o AuthorizedPrincipalsFile=/etc/ssh/auth_principals/%u"
-fi
-
-if [ "$GATEWAY_PORTS" == "true" ]; then
-    CONFIG_GATEWAY_PORTS="-o GatewayPorts=yes"
-else
-    CONFIG_GATEWAY_PORTS="-o GatewayPorts=no"
-fi
-
-if [ "$PERMIT_TUNNEL" == "true" ]; then
-    CONFIG_PERMIT_TUNNEL="-o PermitTunnel=yes"
-else
-    CONFIG_PERMIT_TUNNEL="-o PermitTunnel=no"
-fi
-
-if [ "$X11_FORWARDING" == "true" ]; then
-    CONFIG_X11_FORWARDING="-o X11Forwarding=yes"
-else
-    CONFIG_X11_FORWARDING="-o X11Forwarding=no"
-fi
-
-if [ "$TCP_FORWARDING" == "false" ]; then
-    CONFIG_TCP_FORWARDING="-o AllowTcpForwarding=no"
-else
-    CONFIG_TCP_FORWARDING="-o AllowTcpForwarding=yes"
-fi
-
-if [ "$AGENT_FORWARDING" == "false" ]; then
-    CONFIG_AGENT_FORWARDING="-o AllowAgentForwarding=no"
-else
-    CONFIG_AGENT_FORWARDING="-o AllowAgentForwarding=yes"
-fi
-
-if [ ! -f "$HOST_KEYS_PATH/ssh_host_rsa_key" ]; then
-    /usr/bin/ssh-keygen -A -f "$HOST_KEYS_PATH_PREFIX"
-fi
-
-if [ -n "$LISTEN_ADDRESS" ]; then
-    CONFIG_LISTEN_ADDRESS="-o ListenAddress=$LISTEN_ADDRESS"
-else
-    CONFIG_LISTEN_ADDRESS="-o ListenAddress=0.0.0.0"
-fi
-
-if [ -n "$LISTEN_PORT" ]; then
-    CONFIG_LISTEN_PORT="-o Port=$LISTEN_PORT"
-else
-    CONFIG_LISTEN_PORT="-o Port=22"
-fi
-
-/usr/sbin/sshd -D -e -4 \
-    -o "HostKey=$HOST_KEYS_PATH/ssh_host_rsa_key" \
-    -o "HostKey=$HOST_KEYS_PATH/ssh_host_dsa_key" \
-    -o "HostKey=$HOST_KEYS_PATH/ssh_host_ecdsa_key" \
-    -o "HostKey=$HOST_KEYS_PATH/ssh_host_ed25519_key" \
-    -o "PasswordAuthentication=no" \
-    -o "PermitEmptyPasswords=no" \
-    -o "PermitRootLogin=no" \
-    $CONFIG_PUBKEY_AUTHENTICATION \
-    $CONFIG_AUTHORIZED_KEYS \
-    $CONFIG_GATEWAY_PORTS \
-    $CONFIG_PERMIT_TUNNEL \
-    $CONFIG_X11_FORWARDING \
-    $CONFIG_AGENT_FORWARDING \
-    $CONFIG_TCP_FORWARDING \
-    $CONFIG_TRUSTED_USER_CA_KEYS \
-    $CONFIG_AUTHORIZED_PRINCIPALS_FILE \
-    $CONFIG_LISTEN_ADDRESS \
-    $CONFIG_LISTEN_PORT
+/usr/sbin/sshd -t "$@"
+exec /usr/sbin/sshd -D -e "$@"

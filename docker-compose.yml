@@ -1,39 +1,27 @@
-version: "3.6"
 services:
   bastion:
-    image: binlab/bastion
-    container_name: bastion
-    hostname: bastion
+    image: ${BASTION_IMAGE:-bastion:local}
     restart: unless-stopped
-    expose:
-      - 22/tcp
     ports:
-      - 22222:22/tcp
+      - "${BIND_ADDRESS:-127.0.0.1}:${BIND_PORT:-22222}:2222"
+    environment:
+      PERMIT_OPEN: ${PERMIT_OPEN:-none}
+      PERMIT_LISTEN: ${PERMIT_LISTEN:-none}
+    read_only: true
+    tmpfs:
+      - /run:rw,nosuid,nodev,noexec,mode=0755
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, SYS_CHROOT]
     volumes:
-      - $PWD/authorized_keys:/var/lib/bastion/authorized_keys:ro
-      - bastion:/usr/etc/ssh:rw
-    extra_hosts:
-      - docker-host:172.17.0.1
-    networks:
-      - bastion
+      - type: bind
+        source: ./access
+        target: /etc/bastion/access
+        read_only: true
+        bind:
+          create_host_path: false
+      - host-keys:/var/lib/bastion/host-keys
 
-  docker-ssh:
-    image: binlab/bastion
-    container_name: docker-ssh
-    hostname: docker-ssh
-    restart: unless-stopped
-    expose:
-      - 22/tcp
-    volumes:
-      - $PWD/authorized_keys:/var/lib/bastion/authorized_keys:ro
-      - docker-ssh:/usr/etc/ssh:rw
-    networks:
-      - bastion
-
-networks:
-  bastion:
-    driver: bridge
-    
 volumes:
-  bastion:
-  docker-ssh:
+  host-keys:

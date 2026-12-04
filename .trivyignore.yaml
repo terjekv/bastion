@@ -1,0 +1,5 @@
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - Dockerfile
+    statement: sshd starts as root to chroot its pre-auth process and switch to the bastion user. Compose limits capabilities and tests exercise privilege separation.
