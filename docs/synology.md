@@ -1,0 +1,16 @@
+# Synology Container Manager on DSM
+
+**Hardware verification is pending, including on the DS1823xs+.** The same-host topology has been exercised on a Linux Docker engine. The following procedure maps it to DSM's project workflow. Package availability, Compose support and firewall behavior depend on model and DSM version. [Synology model downloads](https://www.synology.com/en-eu/support/download/DS1823xs%2B) · [Container Manager projects](https://kb.synology.com/en-global/DSM/help/ContainerManager/docker_project)
+
+1. Confirm that Container Manager is available for your NAS and the image supports its architecture (Linux AMD64 or ARM64). Identify the native SSH address and port and confirm that you have an independent recovery path before changing access rules.
+2. On your workstation, follow the [quick start](../README.md#quick-start-with-the-published-image) through gateway key enrollment. Prepare a DSM project directory, for example `/volume1/docker/bastion`. Copy the public `access/` directory and files into it. Retain private keys on the workstation. Verify that the container will be able to traverse the directory and read the public files under DSM's permissions and ACLs.
+3. Copy `.env.example` to `.env` in your local checkout. Apply the [same-host values](appliances.md#same-host-appliance) for your NAS. To make the selected image, port and allowlist explicit for the DSM editor, use a current workstation Compose CLI to render the project file. Check that the bind source still reads `./access`, the image includes the release digest and the host address is the intended NAS address.
+
+   ```sh
+   docker compose -p bastion --env-file .env config --no-path-resolution > /tmp/bastion-dsm.yml
+   ```
+
+4. In **Container Manager → Project → Create**, select the same project name (`bastion` here) and the DSM working directory from step 2. Use the editor or upload the rendered YAML as the project's Compose file. Keep the named volume, tmpfs, read-only filesystem, capability list and security options. Leave the web portal disabled. If the installed version rejects the configuration, record the unsupported field and runtime version, then check for a vendor update or use a separate supported Docker host.
+5. Start the project. Check the gateway's log for `Server listening`. Using a trusted container terminal, obtain its public host key with `ssh-keygen -y -f /var/lib/bastion/host-keys/ssh_host_mldsa44_ed25519_key`. Pin it on the workstation under the NAS address and gateway port. Verify the native DSM SSH host key separately.
+6. Test `ssh -vv legacy-nas` from the workstation, confirm the native SSH service sees Bastion's bridge source and confirm local routing on the NAS. Apply and test the [same-host firewall policy](appliances.md#same-host-appliance). On an older Docker engine, check reachability from an untrusted same-LAN peer even if a port is bound to localhost. Check IPv6 exposure if enabled.
+7. Before relying on this deployment, recreate the container with the same project name and volume. Confirm the gateway fingerprint persists and repeat both the successful jump and the denied direct connection. Preserve the host-key volume during maintenance. Record the DSM, Container Manager, Engine and Compose versions with the results.

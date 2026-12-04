@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added a digest-pinned deployment example, a threat model, and guides for client verification, host-local and management-VLAN appliance access, operations and troubleshooting. The Synology Container Manager walkthrough is unverified on DSM hardware.
+- Enabled private vulnerability reporting and documented the reporting channel in [SECURITY.md](SECURITY.md).
+
 ## 2.0.0 — 2026-12-04
 
 ### Breaking changes
