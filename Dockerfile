@@ -28,7 +28,8 @@ COPY sshd.pam /etc/pam.d/sshd
 COPY --from=pam-build /pam_bastion_lock.so /usr/lib/security/pam_bastion_lock.so
 COPY --chmod=0755 bastion /usr/local/sbin/bastion-named
 COPY --chmod=0755 bastion-enroll /usr/local/sbin/bastion-enroll
-RUN ln -s bastion-named /usr/local/sbin/bastion-totp
+RUN ln -s bastion-named /usr/local/sbin/bastion-totp \
+    && ln -s bastion-named /usr/local/sbin/bastion-add-user
 
 VOLUME /var/lib/bastion/host-keys
 EXPOSE 2222

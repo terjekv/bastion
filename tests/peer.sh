@@ -4,7 +4,7 @@ set -eu
 apk add --no-cache openssh-client >/dev/null
 install -d -m 0700 /root/.ssh
 cd /root/.ssh
-for name in alice_key bob_key ca certified; do
+for name in alice_key bob_key carol_key ca certified; do
     ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$name"
 done
 ssh-keygen -q -t ed25519 -N '' -f classical
@@ -33,7 +33,7 @@ ASKPASS
 chmod 0700 /tmp/askpass
 
 cat > config <<'CONFIG'
-Host alice bob bob-key mismatch wrong-key shared absent classical
+Host alice bob bob-key carol mismatch wrong-key shared absent classical
     BatchMode no
     NumberOfPasswordPrompts 1
     HostName bastion
@@ -46,6 +46,9 @@ Host bob bob-key wrong-key
     User bob
 Host bob-key
     IdentityFile /root/.ssh/bob_key
+Host carol
+    User carol
+    IdentityFile /root/.ssh/carol_key
 Host bob mismatch absent
     IdentityFile /root/.ssh/certified
 Host bob mismatch

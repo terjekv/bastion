@@ -5,8 +5,8 @@ KexAlgorithms mlkem768x25519-sha256
 PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519,ssh-mldsa44-ed25519-cert
 CASignatureAlgorithms ssh-mldsa44-ed25519
 
-# Startup installs the enrolled accounts and their public keys.
-Include /run/bastion/accounts.conf
+# Only enrolled accounts are created in this group.
+AllowGroups bastion
 AuthenticationMethods publickey
 PubkeyAuthentication yes
 AuthorizedKeysFile /run/bastion/users/%u/authorized_keys

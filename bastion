@@ -18,17 +18,6 @@ check_endpoints() {
     done
 }
 
-permit_open=${PERMIT_OPEN:-none}
-permit_listen=${PERMIT_LISTEN:-none}
-check_endpoints "$permit_open"
-check_endpoints "$permit_listen"
-set -- -o "PermitOpen=$permit_open" -o "PermitListen=$permit_listen"
-if [ "$permit_listen" != none ]; then
-    set -- "$@" -o AllowTcpForwarding=yes
-fi
-
-# sshd requires trusted ownership. Snapshot the read-only public inputs at startup.
-install -d -m 0755 /run/bastion
 copy_public() {
     source=$1
     if [ -e "$source" ]; then
@@ -44,10 +33,80 @@ copy_public() {
     fi
 }
 
-# musl reads /etc/passwd. Place its runtime copy on tmpfs to keep the image read-only.
-install -m 0644 /usr/share/bastion/passwd /run/bastion-passwd
+# The caller holds the account lock. Publish the passwd entry last so sshd
+# can only resolve the new account after its root-owned keys are in place.
+add_user() (
+    user=$1
+    case "$user" in
+        ''|bastion|[!a-z]*|*[!a-z0-9_-]*) die "invalid bastion username: $user" ;;
+    esac
+    [ "${#user}" -le 32 ] || die "invalid bastion username: $user"
+    directory=$access/users/$user
+    [ -d "$directory" ] || die "create the account directory at $directory"
+    [ ! -L "$directory" ] || die "unexpected user directory symlink"
+    case "$(realpath "$directory")" in
+        "$access"/*) ;;
+        *) die "$directory must resolve within $access" ;;
+    esac
+    if id "$user" >/dev/null 2>&1; then
+        if [ "$(id -gn "$user")" = bastion ] && [ -d "/run/bastion/users/$user" ]; then
+            echo "Already active: $user"
+            exit 0
+        fi
+        die "reserved bastion username: $user"
+    fi
+
+    uid=$(awk -F: '
+        { taken[$3] = 1 }
+        END {
+            for (uid = 10000; uid < 65534; uid++) {
+                if (!(uid in taken)) {
+                    print uid
+                    break
+                }
+            }
+        }
+    ' /run/bastion-passwd)
+    [ -n "$uid" ] || die "no bastion UID available"
+
+    temp=$(mktemp -d /run/.bastion-add.XXXXXX)
+    trap 'rm -rf "$temp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    copy_public "$directory/authorized_keys" "$temp/authorized_keys"
+    [ -s "$temp/authorized_keys" ] || [ -s /run/bastion/trusted_user_ca_keys ] || die "no key or CA for $user"
+    install -m 0644 /run/bastion-passwd "$temp/passwd"
+    printf '%s:*:%s:4096::/var/empty:/sbin/nologin\n' "$user" "$uid" >> "$temp/passwd"
+
+    install -d -m 0755 "/run/bastion/users/$user"
+    mv -f "$temp/authorized_keys" "/run/bastion/users/$user/authorized_keys"
+    mv -f "$temp/passwd" /run/bastion-passwd
+    echo "Activated $user."
+)
+
+lock_accounts() {
+    exec 9>>/run/bastion/accounts.lock
+    flock -x 9
+}
+
 access=/etc/bastion/access
-accounts=/run/bastion/accounts.conf
+if [ "${0##*/}" = bastion-add-user ]; then
+    [ "$#" -eq 1 ] || die "usage: bastion-add-user USER"
+    [ "$(id -u)" -eq 0 ] || die "run bastion-add-user as the container administrator"
+    [ -d /run/bastion/users ] || die "the bastion has not initialized its accounts"
+    lock_accounts
+    add_user "$1"
+    exit 0
+fi
+
+permit_open=${PERMIT_OPEN:-none}
+permit_listen=${PERMIT_LISTEN:-none}
+check_endpoints "$permit_open"
+check_endpoints "$permit_listen"
+set -- -o "PermitOpen=$permit_open" -o "PermitListen=$permit_listen"
+if [ "$permit_listen" != none ]; then
+    set -- "$@" -o AllowTcpForwarding=yes
+fi
+
 daemon=/usr/sbin/sshd
 if [ "${0##*/}" = bastion-totp ]; then
     daemon=/usr/sbin/sshd.pam
@@ -55,33 +114,21 @@ if [ "${0##*/}" = bastion-totp ]; then
         -o AuthenticationMethods=publickey,keyboard-interactive:pam
     chmod 0700 /var/lib/bastion/totp
 fi
-install -d -m 0755 /run/bastion/users
+
+install -d -m 0755 /run/bastion
+lock_accounts
+# musl reads /etc/passwd. Place its runtime copy on tmpfs to keep the image read-only.
+install -m 0644 /usr/share/bastion/passwd /run/bastion-passwd
 copy_public "$access/user_ca.pub" /run/bastion/trusted_user_ca_keys
-: > "$accounts"
-uid=10000
+install -d -m 0755 /run/bastion/users
+user_count=0
 for directory in "$access"/users/*; do
     [ -d "$directory" ] || continue
-    [ ! -L "$directory" ] || die "unexpected user directory symlink"
-    user=${directory##*/}
-    case "$user" in
-        bastion|[!a-z]*|*[!a-z0-9_-]*) die "invalid bastion username: $user" ;;
-    esac
-    if [ "${#user}" -gt 32 ] || id "$user" >/dev/null 2>&1; then
-        die "reserved or invalid username: $user"
-    fi
-    # UIDs are used only for runtime accounts. All persisted secrets belong to root.
-    if [ "$uid" -ge 65534 ] || id "$uid" >/dev/null 2>&1; then
-        die "bastion UID unavailable: $uid"
-    fi
-    printf '%s:*:%s:4096::/var/empty:/sbin/nologin\n' "$user" "$uid" >> /run/bastion-passwd
-    uid=$((uid + 1))
-    install -d -m 0755 "/run/bastion/users/$user"
-    keyfile=/run/bastion/users/$user/authorized_keys
-    copy_public "$directory/authorized_keys" "$keyfile"
-    [ -s "$keyfile" ] || [ -s /run/bastion/trusted_user_ca_keys ] || die "no key or CA for $user"
-    printf 'AllowUsers %s\n' "$user" >> "$accounts"
+    add_user "${directory##*/}" >/dev/null
+    user_count=$((user_count + 1))
 done
-[ -s "$accounts" ] || die "enroll at least one named user under access/users/"
+[ "$user_count" -gt 0 ] || die "enroll at least one named user under access/users/"
+exec 9>&-
 
 keys=/var/lib/bastion/host-keys
 host_key=$keys/ssh_host_mldsa44_ed25519_key

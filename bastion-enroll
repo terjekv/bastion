@@ -20,7 +20,7 @@ if [ "$remove" = false ]; then
         die "use an interactive trusted terminal"
     fi
     if [ ! -d "/run/bastion/users/$user" ] ||
-        ! grep -Fxq "AllowUsers $user" /run/bastion/accounts.conf; then
+        [ "$(id -gn "$user" 2>/dev/null)" != bastion ]; then
         die "unknown named 2FA account: $user"
     fi
 fi

@@ -97,6 +97,14 @@ reject 'Permission denied' bob true
 reject 'administratively prohibited' -W peer:2223 alice
 client ssh -fN -o ExitOnForwardFailure=yes -R localhost:4444:peer:2223 bob-key
 reject 'remote port forwarding failed' -o ExitOnForwardFailure=yes -N -R localhost:4445:peer:2223 alice
+mkdir -m 0755 "$tmp/access/users/carol"
+if compose exec -T bastion bastion-add-user carol >"$tmp/add-log" 2>&1; then
+    echo 'Activated Carol without a public key or CA' >&2
+    exit 1
+fi
+grep -F 'no key or CA for carol' "$tmp/add-log"
+if compose exec -T bastion id carol >/dev/null 2>&1; then exit 1; fi
+rmdir "$tmp/access/users/carol"
 echo 'Passed hybrid SSH, authentication, forwarding policy and persistent host identity.'
 
 cp "$tmp/access/trusted_user_ca_keys" "$tmp/access/user_ca.pub"
@@ -110,7 +118,11 @@ reject 'Permission denied' -J bob destination true
 start
 reject 'Permission denied' -o PreferredAuthentications=keyboard-interactive -W peer:2223 alice
 reject 'Permission denied' -o PreferredAuthentications=publickey -W peer:2223 alice
+mv "$tmp/access/users/bob" "$tmp/pending-bob"
 start
+mv "$tmp/pending-bob" "$tmp/access/users/bob"
+compose exec -T bastion bastion-add-user bob
+# The phone ceremony and successful certificate login now use a live-added account.
 python3 "$root/tests/totp.py" "$(compose ps -q bastion)" "$peer" "$tmp"
 start
 [ "$(host_key)" = "$key" ]
@@ -131,3 +143,27 @@ mv "$tmp/access/users/bob" "$tmp/retired-bob"
 start
 [ "$(client ssh destination echo jumped)" = jumped ]
 reject 'Permission denied' -J bob destination true
+
+# Keep an authenticated destination connection open through Alice's bastion login.
+client ssh -fMN -S /tmp/active-destination destination
+alice_uid=$(compose exec -T bastion id -u alice)
+mkdir -m 0755 "$tmp/access/users/bob" "$tmp/access/users/carol" "$tmp/access/users/absent"
+docker cp "$peer:/root/.ssh/carol_key.pub" "$tmp/access/users/carol/authorized_keys"
+chmod 0644 "$tmp/access/users/carol/authorized_keys"
+compose exec -T bastion bastion-add-user carol &
+add_pid=$!
+compose exec -T bastion bastion-add-user bob
+wait "$add_pid"
+compose exec -T bastion bastion-add-user carol | grep -Fx 'Already active: carol'
+[ "$(compose exec -T bastion id -u carol)" != "$(compose exec -T bastion id -u bob)" ]
+[ "$(compose exec -T bastion id -u alice)" = "$alice_uid" ]
+if compose exec -T bastion id absent >/dev/null 2>&1; then exit 1; fi
+client ssh -S /tmp/active-destination -O check destination
+[ "$(client ssh -S /tmp/active-destination -o ProxyCommand=false destination echo retained)" = retained ]
+client ssh -S /tmp/active-destination -O exit destination
+[ "$(client ssh -J carol destination echo raw)" = raw ]
+[ "$(client ssh -J bob destination echo certified)" = certified ]
+rmdir "$tmp/access/users/absent"
+start
+[ "$(client ssh -J carol destination echo persistent)" = persistent ]
+echo 'Passed runtime account activation, concurrent adds and uninterrupted forwarding.'

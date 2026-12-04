@@ -6,9 +6,26 @@ Bastion login requires an administrator to enroll the person in `access/users/US
 
 - **Raw keys.** Install the person's public hybrid keys in their own `authorized_keys` file, one per line (mode 0644). Each person keeps their private keys on their workstation.
 - **Certificates.** Put the trusted hybrid CA's public key in `access/user_ca.pub` (mode 0644). Create the person's account directory and issue them a hybrid user certificate with their bastion username as its principal. A certificate-only account can have an empty directory.
-- **Apply changes.** Run `docker compose restart bastion` after enrolling or removing users, rotating keys or changing CA trust. This disconnects existing clients. To remove access, move the person's account directory outside `access/users/`. If using TOTP, also [remove their enrollment](two-factor.md#recovery-and-removal).
+- **Apply changes.** The bastion loads all account directories at startup and requires at least one user to start. For a new user on a running instance, follow the steps below. To rotate an existing user's keys or change CA trust, update the files and run `docker compose restart bastion`. To remove access, move the person's directory outside `access/users/`, remove any [phone enrollment](two-factor.md#recovery-and-removal) and restart the service. Restarting disconnects existing clients.
 
 **Upgrading from v2.0.1.** Identify the owner of each old key and enroll it in their account. Have each holder of a shared private key generate a personal key. For CA users, install the public CA as `access/user_ca.pub` and reissue certificates with personal principals. Change each workstation's bastion `User` setting to the enrolled name. Retire the old top-level `authorized_keys` and `trusted_user_ca_keys` from the mount. Recreate the service with the new image and Compose file under the same project name to keep its host-key volume. Verify a named jump and the bastion fingerprint from a trusted console before closing your management session.
+
+### Add a user to a running bastion
+
+From the Compose project on the Docker host, install Carol's public hybrid key and activate her account.
+
+```sh
+mkdir -p access/users/carol
+chmod 0755 access/users/carol
+install -m 0644 carol.pub access/users/carol/authorized_keys
+docker compose exec -T bastion bastion-add-user carol
+```
+
+For a certificate issued by the bastion's currently trusted CA, create the directory and run the same command. The certificate must include `carol` as a principal. If TOTP is enabled, also run `docker compose exec bastion bastion-enroll carol` at a trusted terminal to enroll her phone.
+
+Carol can now open a new connection. Existing SSH connections stay open. Repeating the command for an active user keeps their UID and keys. Keep Carol's directory on the host so the bastion loads her account after recreation.
+
+The v3.0.0 image requires a restart to add a user. To use runtime activation from this checkout, follow the [local image build instructions](releasing.md#run-the-integration-tests).
 
 ## Access and forwarding
 

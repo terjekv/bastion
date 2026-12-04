@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `bastion-add-user USER` to activate a new named account from the host's access directory while existing SSH connections stay open. The command supports raw keys, named certificates and the optional TOTP deployment. [Runtime enrollment](docs/operations.md#add-a-user-to-a-running-bastion)
+
 ## 3.0.0 — 2026-12-04
 
 - **Breaking change.** Every bastion user must be enrolled by name, including key-only users. Replace the shared `bastion` login and top-level access files with per-person public keys or named certificate principals. Both modes use the same enrollments. [Upgrade instructions](docs/operations.md#named-enrollment)
