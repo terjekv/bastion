@@ -1,4 +1,12 @@
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS alpine-base
+
+FROM alpine-base AS pam-build
+RUN apk add --no-cache gcc musl-dev linux-pam-dev
+COPY pam_bastion_lock.c /src/pam_bastion_lock.c
+RUN cc -std=c11 -D_GNU_SOURCE -Os -Wall -Wextra -Werror -fPIC -shared \
+    -Wl,-z,defs,-z,relro,-z,now -o /pam_bastion_lock.so /src/pam_bastion_lock.c -lpam
+
+FROM alpine-base
 
 LABEL org.opencontainers.image.source="https://github.com/terjekv/bastion" \
       org.opencontainers.image.description="Forwarding-only OpenSSH bastion with hybrid post-quantum SSH" \
@@ -17,6 +25,7 @@ RUN apk upgrade --no-cache \
 COPY LICENSE /usr/share/licenses/bastion/LICENSE
 COPY sshd_config /etc/ssh/sshd_config
 COPY sshd.pam /etc/pam.d/sshd
+COPY --from=pam-build /pam_bastion_lock.so /usr/lib/security/pam_bastion_lock.so
 COPY --chmod=0755 bastion /usr/local/sbin/bastion-named
 COPY --chmod=0755 bastion-enroll /usr/local/sbin/bastion-enroll
 RUN ln -s bastion-named /usr/local/sbin/bastion-totp

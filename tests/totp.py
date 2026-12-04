@@ -1,6 +1,7 @@
 """Drive the real QR ceremony and SSH client using disposable accounts."""
 
 import base64
+from contextlib import contextmanager
 import errno
 import hashlib
 import hmac
@@ -26,15 +27,27 @@ def code(seed, offset=0):
     return f"{number % 1_000_000:06d}"
 
 
-def enroll(user):
+@contextmanager
+def docker_terminal(container, *command):
     master, slave = pty.openpty()
-    proc = subprocess.Popen(["docker", "exec", "-it", gateway, "bastion-enroll", user],
-                            stdin=slave, stdout=slave, stderr=slave)
-    os.close(slave)
+    try:
+        with os.fdopen(slave, "r+b", buffering=0) as terminal:
+            proc = subprocess.Popen(["docker", "exec", "-it", container, *command],
+                                    stdin=terminal, stdout=terminal, stderr=terminal)
+        try:
+            yield master, proc
+        finally:
+            proc.kill()
+            proc.wait()
+    finally:
+        os.close(master)
+
+
+def enroll(user):
     transcript = b""
     seed = None
     answered = 0
-    try:
+    with docker_terminal(gateway, "bastion-enroll", user) as (master, proc):
         while select.select([master], [], [], 10)[0]:
             try:
                 chunk = os.read(master, 8192)
@@ -54,10 +67,6 @@ def enroll(user):
         assert proc.wait(timeout=5) == 0 and b"Code confirmed" in transcript
         assert seed is not None
         return seed
-    finally:
-        os.close(master)
-        proc.kill()
-        proc.wait()
 
 
 def jump(user, token, expect_success):
@@ -72,13 +81,52 @@ def jump(user, token, expect_success):
         assert result.returncode != 0 and b"Permission denied" in result.stderr, result.stderr
 
 
+def check_account_lock(alice):
+    # Hold Alice's lock from a separate process, exactly as phone recovery does.
+    # The ready line makes contention deterministic without relying on SSH timing.
+    command = ["docker", "exec", "-i", gateway, "flock", "/var/lib/bastion/totp/.lock-alice",
+               "sh", "-c", "echo locked; cat >/dev/null"]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as holder:
+        try:
+            assert select.select([holder.stdout], [], [], 5)[0]
+            assert holder.stdout.readline() == b"locked\n"
+            jump("alice", code(alice), False)
+        finally:
+            holder.stdin.close()
+            holder.wait(timeout=5)
+    jump("alice", code(alice), True)
+
+
+def verify_at_prompt(alice, bob):
+    probe = ["docker", "exec", gateway, "flock", "-n", "/var/lib/bastion/totp/.lock-alice", "true"]
+    with docker_terminal(peer, "ssh", "-J", "alice", "destination", "true") as (master, proc):
+        prompt = b""
+        while b"verification code:" not in prompt.lower():
+            assert select.select([master], [], [], 8)[0], "no verification prompt"
+            chunk = os.read(master, 4096)
+            assert chunk, "SSH exited before asking for the code"
+            prompt += chunk
+        assert subprocess.run(probe, timeout=5).returncode == 1
+        jump("bob", code(bob), True)
+        token = code(alice)
+        os.write(master, token.encode() + b"\n")
+        assert proc.wait(timeout=8) == 0
+    subprocess.run(probe, check=True, timeout=5)
+    return token
+
+
 state = Path(workdir, "test-seeds")
 if "--after-recreate" in sys.argv:
     alice, used = state.read_bytes().splitlines()
     jump("alice", used.decode(), False)
     # Wait for a new code and a fresh attempt window.
     time.sleep(31)
-    jump("alice", code(alice), True)
+    check_account_lock(alice)
+    subprocess.run(["docker", "exec", gateway, "bastion-enroll", "--remove", "alice"],
+                   check=True, timeout=5)
+    jump("alice", code(alice, 1), False)
+    replacement = enroll("alice")
+    jump("alice", code(replacement), True)
 else:
     alice = enroll("alice")
     bob = enroll("bob")
@@ -89,9 +137,7 @@ else:
     if other_code in {code(alice, i) for i in (-1, 0, 1)}:
         other_code = code(bob, 1)
     jump("alice", other_code, False)
-    jump("bob", code(bob), True)
-    used = code(alice)
-    jump("alice", used, True)
+    used = verify_at_prompt(alice, bob)
     # Pair each mismatched identity with a valid code for the requested account.
     jump("mismatch", code(alice, 1), False)
     jump("wrong-key", code(bob, 1), False)
