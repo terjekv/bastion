@@ -32,8 +32,14 @@ install -d -m 0755 /run/bastion
 copy_public() {
     source=$1
     if [ -e "$source" ]; then
-        if [ ! -f "$source" ] || [ -L "$source" ]; then
-            die "$source must be a regular file"
+        [ -f "$source" ] || die "$source must be a regular file"
+        # The named deployment also mounts private TOTP state. Limit its key
+        # inputs to the public mount, including symlinks used by secret stores.
+        if [ "$daemon" = /usr/sbin/sshd.pam ]; then
+            case "$(realpath "$source")" in
+                "$access"/*) ;;
+                *) die "$source must resolve within $access" ;;
+            esac
         fi
         install -m 0644 "$source" "$2"
     else

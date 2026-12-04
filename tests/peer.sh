@@ -8,6 +8,7 @@ for name in user ca certified; do
     ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$name"
 done
 ssh-keygen -q -t ed25519 -N '' -f classical
+ssh-keygen -q -t ed25519 -N '' -f destination_host
 cat user.pub classical.pub > authorized_keys
 chmod 0600 authorized_keys
 ssh-keygen -qs ca -I accepted -n bastion -V -1m:+1h certified.pub
@@ -21,10 +22,10 @@ mv certified-cert.pub bob.pub
 adduser -D target
 passwd -d target >/dev/null
 install -m 0644 classical.pub /etc/ssh/peer_authorized_keys
-/usr/sbin/sshd -f /dev/null -p 2223 -h /root/.ssh/classical -o KexAlgorithms=curve25519-sha256 \
+/usr/sbin/sshd -f /dev/null -p 2223 -h /root/.ssh/destination_host -o KexAlgorithms=curve25519-sha256 \
     -o AllowUsers=target -o AuthenticationMethods=publickey \
     -o AuthorizedKeysFile=/etc/ssh/peer_authorized_keys
-printf '[peer]:2223 %s\n' "$(cat classical.pub)" > known_hosts
+printf '[peer]:2223 %s\n' "$(cat destination_host.pub)" > known_hosts
 
 # OpenSSH invokes this program only in the disposable test client.
 cat > /tmp/askpass <<'ASKPASS'
