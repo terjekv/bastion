@@ -16,7 +16,7 @@ mv certified-cert.pub absent.pub
 ssh-keygen -qs ca -I bob -n bob -V -1m:+1h certified.pub
 mv certified-cert.pub bob.pub
 
-# Model a classical-only appliance reached through the hybrid gateway.
+# Model a classical-only appliance reached through the hybrid bastion.
 adduser -D target
 passwd -d target >/dev/null
 install -m 0644 classical.pub /etc/ssh/peer_authorized_keys

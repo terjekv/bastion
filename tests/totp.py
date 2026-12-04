@@ -16,7 +16,7 @@ import sys
 import time
 
 
-gateway, peer, workdir = sys.argv[1:4]
+bastion, peer, workdir = sys.argv[1:4]
 
 
 def code(seed, offset=0):
@@ -47,7 +47,7 @@ def enroll(user):
     transcript = b""
     seed = None
     answered = 0
-    with docker_terminal(gateway, "bastion-enroll", user) as (master, proc):
+    with docker_terminal(bastion, "bastion-enroll", user) as (master, proc):
         while select.select([master], [], [], 10)[0]:
             try:
                 chunk = os.read(master, 8192)
@@ -84,7 +84,7 @@ def jump(user, token, expect_success):
 def check_account_lock(alice):
     # Hold Alice's lock from a separate process, exactly as phone recovery does.
     # The ready line makes contention deterministic without relying on SSH timing.
-    command = ["docker", "exec", "-i", gateway, "flock", "/var/lib/bastion/totp/.lock-alice",
+    command = ["docker", "exec", "-i", bastion, "flock", "/var/lib/bastion/totp/.lock-alice",
                "sh", "-c", "echo locked; cat >/dev/null"]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as holder:
         try:
@@ -98,7 +98,7 @@ def check_account_lock(alice):
 
 
 def verify_at_prompt(alice, bob):
-    probe = ["docker", "exec", gateway, "flock", "-n", "/var/lib/bastion/totp/.lock-alice", "true"]
+    probe = ["docker", "exec", bastion, "flock", "-n", "/var/lib/bastion/totp/.lock-alice", "true"]
     with docker_terminal(peer, "ssh", "-J", "alice", "destination", "true") as (master, proc):
         prompt = b""
         while b"verification code:" not in prompt.lower():
@@ -122,7 +122,7 @@ if "--after-recreate" in sys.argv:
     # Wait for a new code and a fresh attempt window.
     time.sleep(31)
     check_account_lock(alice)
-    subprocess.run(["docker", "exec", gateway, "bastion-enroll", "--remove", "alice"],
+    subprocess.run(["docker", "exec", bastion, "bastion-enroll", "--remove", "alice"],
                    check=True, timeout=5)
     jump("alice", code(alice, 1), False)
     replacement = enroll("alice")
@@ -130,7 +130,7 @@ if "--after-recreate" in sys.argv:
 else:
     alice = enroll("alice")
     bob = enroll("bob")
-    repeat = subprocess.run(["docker", "exec", "-t", gateway, "bastion-enroll", "alice"],
+    repeat = subprocess.run(["docker", "exec", "-t", bastion, "bastion-enroll", "alice"],
                             capture_output=True, timeout=5)
     assert repeat.returncode != 0 and b"already enrolled" in repeat.stdout
     other_code = code(bob)

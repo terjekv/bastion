@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Breaking change.** Every gateway user must be enrolled by name, including key-only users. Replace the shared `bastion` login and top-level access files with per-person public keys or named certificate principals. Both modes use the same enrollments. [Upgrade instructions](docs/operations.md#named-enrollment)
+- **Breaking change.** Every bastion user must be enrolled by name, including key-only users. Replace the shared `bastion` login and top-level access files with per-person public keys or named certificate principals. Both modes use the same enrollments. [Upgrade instructions](docs/operations.md#named-enrollment)
 - Added optional, deployment-wide TOTP. Administrators enroll each person's phone through a private console QR code. Each new SSH connection then requires their hybrid key or certificate and their personal code.
 
 ## 2.0.1 — 2026-12-04
@@ -14,7 +14,7 @@
 
 ### Breaking changes
 
-- The gateway now requires hybrid post-quantum SSH for key exchange, host identity and user authentication. Use OpenSSH 10.6p2 or newer and enroll a new `mldsa44-ed25519` user key or certificate.
+- The bastion now requires hybrid post-quantum SSH for key exchange, host identity and user authentication. Use OpenSSH 10.6p2 or newer and enroll a new `mldsa44-ed25519` user key or certificate.
 - The `bastion` account now accepts forwarding connections only. Shells, remote commands, SFTP and agent forwarding are disabled. Configure `PERMIT_OPEN` for each reachable destination and `PERMIT_LISTEN` for any reverse listener.
 - The container listens on port 2222. Compose publishes it on `127.0.0.1:22222` by default. Public access files now live under `./access/`. On first deployment, obtain the new hybrid host public key through the Docker console and distribute it to clients.
 

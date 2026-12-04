@@ -38,7 +38,7 @@ int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc, const char **ar
         return PAM_USER_UNKNOWN;
 
     // The verifier replaces its state file on each update. Lock a stable
-    // sibling on the same private volume, including across gateway instances.
+    // sibling on the same private volume, including across bastion instances.
     char path[sizeof(LOCK_PREFIX) + 32];
     snprintf(path, sizeof(path), LOCK_PREFIX "%s", user);
     int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);

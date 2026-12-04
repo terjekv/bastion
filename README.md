@@ -3,9 +3,9 @@
 [![Image CI](https://github.com/terjekv/bastion/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/terjekv/bastion/actions/workflows/image.yml)
 [![Stable release](https://img.shields.io/github/v/release/terjekv/bastion?label=stable)](https://github.com/terjekv/bastion/releases/latest)
 
-Bastion is a forwarding-only SSH gateway for reaching existing systems over a hybrid post-quantum connection. Use it on a NAS to protect remote access to its vendor SSH server, at the entrance to a management VLAN serving older switches, or as a certificate-authenticated entry point while upgrading an SSH fleet.
+Bastion provides forwarding-only SSH access to existing systems over a hybrid post-quantum connection. Use it on a NAS to protect remote access to its vendor SSH server, at the entrance to a management VLAN serving older switches, or as a certificate-authenticated entry point while upgrading an SSH fleet.
 
-OpenSSH enforces hybrid key exchange, host and user authentication, and CA signatures at the gateway. The Linux AMD64 and ARM64 image runs with restricted capabilities. A new deployment denies all forwards. Once a destination is allowed, the workstation logs in to that destination with its own account and keys. Bastion offers no shell, command execution or file transfer endpoint. [OpenSSH's post-quantum motivation](https://www.openssh.org/pq.html) · [Hybrid signatures](https://www.openssh.org/txt/release-10.6)
+OpenSSH enforces hybrid key exchange, host and user authentication, and CA signatures at the bastion. The Linux AMD64 and ARM64 image runs with restricted capabilities. A new deployment denies all forwards. Once a destination is allowed, the workstation logs in to that destination with its own account and keys. Bastion offers no shell, command execution or file transfer endpoint. [OpenSSH's post-quantum motivation](https://www.openssh.org/pq.html) · [Hybrid signatures](https://www.openssh.org/txt/release-10.6)
 
 ## Threat model
 
@@ -13,16 +13,16 @@ With `ProxyJump`, the workstation makes **two SSH connections**. Bastion termina
 
 | Threat | What Bastion protects |
 | --- | --- |
-| Record the gateway connection now and decrypt it later | The outer connection requires hybrid ML-KEM/X25519 key exchange. |
-| Impersonate the gateway or forge a gateway user key or certificate using a quantum computer | Hybrid ML-DSA/Ed25519 signatures protect both identities and CA signatures. Clients must verify the gateway's host key. Stolen private keys remain usable. |
+| Record the bastion connection now and decrypt it later | The outer connection requires hybrid ML-KEM/X25519 key exchange. |
+| Impersonate the bastion or forge a bastion user key or certificate using a quantum computer | Hybrid ML-DSA/Ed25519 signatures protect both identities and CA signatures. Clients must verify the bastion's host key. Stolen private keys remain usable. |
 | Record the inner SSH traffic after it leaves Bastion | That traffic has the encryption negotiated with the destination. A classical session crossing a management VLAN can still be recorded there. |
-| Reach an internal SSH server without authenticating to Bastion | The gateway requires authentication. A firewall must block direct access to the destination, which also enforces its own login policy. |
+| Reach an internal SSH server without authenticating to Bastion | The bastion requires authentication. A firewall must block direct access to the destination, which also enforces its own login policy. |
 | Forward arbitrary TCP traffic | Forwarding is denied by default. Enrolled users can connect to explicitly allowed endpoints. A permitted port can carry any TCP protocol. |
-| Compromise the destination appliance or Docker host | Bastion provides no protection against either compromise. The destination handles plaintext, and a Docker host administrator controls the gateway and its keys. |
+| Compromise the destination appliance or Docker host | Bastion provides no protection against either compromise. The destination handles plaintext, and a Docker host administrator controls the bastion and its keys. |
 
 ## Quick start
 
-This example runs Docker and the SSH client on the same workstation, with Bastion bound to loopback. For a remote gateway, keep the private key on the workstation and transfer only its public half. Use the appliance guides below for network placement.
+This example runs Docker and the SSH client on the same workstation, with Bastion bound to loopback. For a remote bastion, keep the private key on the workstation and transfer only its public half. Use the appliance guides below for network placement.
 
 **1. Check the workstation client.** Use OpenSSH 10.6p2 or newer as the tested baseline. Both queries should print the exact algorithm name. Vendor builds vary, including on macOS and RHEL. [Client verification and tested platforms](docs/compatibility.md)
 
@@ -32,7 +32,7 @@ ssh -Q kex | grep -Fx mlkem768x25519-sha256
 ssh -Q key | grep -Fx ssh-mldsa44-ed25519
 ```
 
-**2. Enroll each gateway user.** The administrator creates one directory under `access/users/` for each person. Use `alice` below as an example and give each user their own hybrid key. Keep the private key on the workstation and protect it with a passphrase. Each line in Alice's `authorized_keys` authorizes a key for her account. Certificate enrollment and migration from the shared login are covered in [operations](docs/operations.md#named-enrollment).
+**2. Enroll each bastion user.** The administrator creates one directory under `access/users/` for each person. Use `alice` below as an example and give each user their own hybrid key. Keep the private key on the workstation and protect it with a passphrase. Each line in Alice's `authorized_keys` authorizes a key for her account. Certificate enrollment and migration from the shared login are covered in [operations](docs/operations.md#named-enrollment).
 
 ```sh
 git clone https://github.com/terjekv/bastion.git
@@ -52,7 +52,7 @@ docker compose up -d --pull never
 docker compose logs bastion
 ```
 
-**4. Pin the gateway's host key.** Once the log shows `Server listening`, read the public key through the trusted Docker console. For this local example, enroll it on the workstation under the published address and port.
+**4. Pin the bastion's host key.** Once the log shows `Server listening`, read the public key through the trusted Docker console. For this local example, enroll it on the workstation under the published address and port.
 
 ```sh
 host_key=$(docker compose exec -T bastion ssh-keygen -y -f /var/lib/bastion/host-keys/ssh_host_mldsa44_ed25519_key) &&

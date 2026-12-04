@@ -64,14 +64,14 @@ for directory in "$access"/users/*; do
     [ ! -L "$directory" ] || die "unexpected user directory symlink"
     user=${directory##*/}
     case "$user" in
-        bastion|[!a-z]*|*[!a-z0-9_-]*) die "invalid gateway username: $user" ;;
+        bastion|[!a-z]*|*[!a-z0-9_-]*) die "invalid bastion username: $user" ;;
     esac
     if [ "${#user}" -gt 32 ] || id "$user" >/dev/null 2>&1; then
         die "reserved or invalid username: $user"
     fi
     # UIDs are used only for runtime accounts. All persisted secrets belong to root.
     if [ "$uid" -ge 65534 ] || id "$uid" >/dev/null 2>&1; then
-        die "gateway UID unavailable: $uid"
+        die "bastion UID unavailable: $uid"
     fi
     printf '%s:*:%s:4096::/var/empty:/sbin/nologin\n' "$user" "$uid" >> /run/bastion-passwd
     uid=$((uid + 1))

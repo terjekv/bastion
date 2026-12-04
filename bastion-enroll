@@ -11,7 +11,7 @@ fi
 [ "$#" -eq 1 ] || die "usage: bastion-enroll [--remove] USER"
 user=$1
 case "$user" in
-    ''|[!a-z]*|*[!a-z0-9_-]*) die "invalid gateway username" ;;
+    ''|[!a-z]*|*[!a-z0-9_-]*) die "invalid bastion username" ;;
 esac
 store=/var/lib/bastion/totp
 [ -d "$store" ] || die "TOTP storage is unavailable"

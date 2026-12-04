@@ -34,7 +34,7 @@ docker cp "$peer:/root/.ssh/authorized_keys" "$tmp/access/authorized_keys"
 docker cp "$peer:/root/.ssh/ca.pub" "$tmp/access/trusted_user_ca_keys"
 chmod 0755 "$tmp/access"
 chmod 0644 "$tmp/access/authorized_keys" "$tmp/access/trusted_user_ca_keys"
-# Legacy shared credentials alone must never start a gateway.
+# Legacy shared credentials alone must never start a bastion.
 if compose run --rm --no-deps -T --entrypoint timeout bastion 5 /usr/local/sbin/bastion-named >"$tmp/startup" 2>&1; then
     exit 1
 fi
