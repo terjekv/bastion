@@ -44,11 +44,11 @@ ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_bastion
 install -m 0644 ~/.ssh/id_bastion.pub access/users/alice/authorized_keys
 ```
 
-**3. Allow one destination and start Bastion.** Build this checkout on the Docker host for named enrollment. The published v2.0.1 release uses the earlier shared-account layout and has its own [versioned quick start](https://github.com/terjekv/bastion/blob/v2.0.1/README.md). Set `PERMIT_OPEN` in `.env` to a destination reachable from the container, such as `10.30.0.40:22`. To require a personal code as well as the enrolled key, enable the [TOTP overlay](docs/two-factor.md) before starting.
+**3. Allow one destination and start Bastion.** The example environment pins the published v3.0.0 image by digest. Set `PERMIT_OPEN` in `.env` to a destination reachable from the container, such as `10.30.0.40:22`. To require a personal code as well as the enrolled key, enable the [TOTP overlay](docs/two-factor.md) before starting.
 
 ```sh
-docker build -t bastion:local .
-docker compose up -d --pull never
+docker compose pull
+docker compose up -d
 docker compose logs bastion
 ```
 
