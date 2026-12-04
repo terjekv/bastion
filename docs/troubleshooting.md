@@ -1,0 +1,14 @@
+# Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Pull fails or Compose looks for `bastion:local` | From the project directory, run `docker compose config --images`. Copy `.env.example` to `.env` and check `BASTION_IMAGE`. The published image supports Linux AMD64 and ARM64. |
+| Container restarts before listening | Read `docker compose logs bastion`. Provide at least one nonempty public access file. Check directory traversal, file read permissions, NAS ACLs and host-key volume writability. Linux test deployments use modes 0755 for `access/` and 0644 for public files. |
+| No matching key exchange or host key | Run the [exact client preflight](compatibility.md#check-the-workstation-client). Check which SSH binary and crypto policy the workstation uses. An experimental hybrid signature name can differ from the required final name. |
+| `Permission denied (publickey)` | Use `ssh -vv -N appliance-gate` with your gateway alias to isolate gateway authentication. Check the `bastion` user, hybrid identity, enrolled public key or trusted CA, certificate principal and expiry. Use `ssh-keygen -L -f <certificate>` to inspect a certificate. Restart the gateway after updating access files. If gateway authentication succeeds, check the destination's separate account and credentials. |
+| A direct login to Bastion fails after authentication | The gateway allows forwarding only. Test a real destination with `ssh -J bastion user@destination`, or use `ssh -N` to open only the gateway transport. |
+| `administratively prohibited` or forwarding is refused | Compare the effective destination from `ssh -G legacy-nas` with `PERMIT_OPEN`. A DNS name and its resolved IP are distinct allowlist entries. Apply `.env` changes with `docker compose up -d`. For reverse forwards, check the exact `PERMIT_LISTEN` entry. |
+| Destination connection times out or is refused | From the Docker host, check the appliance address, listener and observed egress source. On the same host, `127.0.0.1` inside the container is its own loopback. Check the route from the bridge and the host firewall. |
+| Post-quantum warning on a successful jump | Identify the emitting connection using the [two-handshake verification](compatibility.md#verify-a-live-connection). The destination may use classical key exchange. |
+| Unexpected host-key change | Identify which address and port SSH reports. Verify the corresponding host key through a trusted console. For the gateway, check the Compose project name, host-key volume and any restore or rotation before changing `known_hosts`. |
+| Native SSH still reachable directly | Check the host and upstream firewall rules, WAN forwarding, IPv6, Docker port publication and the actual source in the destination log. Test from an untrusted network. A successful jump alone does not establish isolation. |

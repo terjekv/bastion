@@ -1,38 +1,65 @@
 # Bastion
 
-A forwarding-only OpenSSH jump host for Linux AMD64 and ARM64. The gateway requires hybrid post-quantum SSH for key exchange, host identity, user keys, and certificate authorities. Forwarding is closed until an operator lists a destination.
+[![Image CI](https://github.com/terjekv/bastion/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/terjekv/bastion/actions/workflows/image.yml)
+[![Stable release](https://img.shields.io/github/v/release/terjekv/bastion?label=stable)](https://github.com/terjekv/bastion/releases/latest)
 
-## Run locally
+Bastion is a forwarding-only SSH gateway for reaching existing systems over a hybrid post-quantum connection. Use it on a NAS to protect remote access to its vendor SSH server, at the entrance to a management VLAN serving older switches, or as a certificate-authenticated entry point while upgrading an SSH fleet.
 
-Use OpenSSH 10.6p2 or newer on the client. Generate a passphrase-protected key on your workstation and copy its public half into the access directory.
+OpenSSH enforces hybrid key exchange, host and user authentication, and CA signatures at the gateway. The Linux AMD64 and ARM64 image runs with restricted capabilities. A new deployment denies all forwards. Once a destination is allowed, the workstation logs in to that destination with its own account and keys. Bastion offers no shell, command execution or file transfer endpoint. [OpenSSH's post-quantum motivation](https://www.openssh.org/pq.html) · [Hybrid signatures](https://www.openssh.org/txt/release-10.6)
+
+## Threat model
+
+With `ProxyJump`, the workstation makes **two SSH connections**. Bastion terminates the outer one and transports the encrypted bytes of the inner one over TCP. The destination terminates the inner session. When the workstation verifies the destination's host key, Bastion can observe the destination, timing and traffic volume, but ordinarily cannot read commands, files or other session plaintext.
+
+| Threat | What Bastion protects |
+| --- | --- |
+| Record the gateway connection now and decrypt it later | The outer connection requires hybrid ML-KEM/X25519 key exchange. |
+| Impersonate the gateway or forge a gateway user key or certificate using a quantum computer | Hybrid ML-DSA/Ed25519 signatures protect both identities and CA signatures. Clients must verify the gateway's host key. Stolen private keys remain usable. |
+| Record the inner SSH traffic after it leaves Bastion | That traffic has the encryption negotiated with the destination. A classical session crossing a management VLAN can still be recorded there. |
+| Reach an internal SSH server without authenticating to Bastion | The gateway requires authentication. A firewall must block direct access to the destination, which also enforces its own login policy. |
+| Forward arbitrary TCP traffic | Forwarding is denied by default. Enrolled users can connect to explicitly allowed endpoints. A permitted port can carry any TCP protocol. |
+| Compromise the destination appliance or Docker host | Bastion provides no protection against either compromise. The destination handles plaintext, and a Docker host administrator controls the gateway and its keys. |
+
+## Quick start with the published image
+
+This example runs Docker and the SSH client on the same workstation, with Bastion bound to loopback. For a remote gateway, keep the private key on the workstation and transfer only its public half. Use the appliance guides below for network placement.
+
+**1. Check the workstation client.** Use OpenSSH 10.6p2 or newer as the tested baseline. Both queries should print the exact algorithm name. Vendor builds vary, including on macOS and RHEL. [Client verification and tested platforms](docs/compatibility.md)
 
 ```sh
+ssh -V
+ssh -Q kex | grep -Fx mlkem768x25519-sha256
+ssh -Q key | grep -Fx ssh-mldsa44-ed25519
+```
+
+**2. Enroll a gateway key.** Give the new private key a passphrase. Keep an existing enrolled key if you already have one.
+
+```sh
+git clone https://github.com/terjekv/bastion.git
+cd bastion
+cp .env.example .env
 mkdir -p ~/.ssh access
 chmod 0755 access
 ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_bastion
 install -m 0644 ~/.ssh/id_bastion.pub access/authorized_keys
-docker build -t bastion:local .
 ```
 
-Set the hosts and ports the gateway may reach in a project-local `.env`. Supply DNS names or addresses reachable **from the container**. The SSH client's destination name must match the allowlist entry.
-
-```dotenv
-PERMIT_OPEN=app.internal.example:22
-```
-
-Start the gateway. It listens on the host's loopback interface at port 22222 by default. Once the logs show `Server listening`, read the host public key through the trusted Docker console and add it to the client's known hosts before connecting.
+**3. Allow one destination and start Bastion.** The example environment pins the published multi-platform image by digest. Edit `PERMIT_OPEN` in `.env` to contain your actual destination, for example `10.30.0.40:22`. The Docker container must be able to reach that address.
 
 ```sh
+docker compose pull
 docker compose up -d
 docker compose logs bastion
 ```
 
+**4. Pin the gateway's host key.** Once the log shows `Server listening`, read the public key through the trusted Docker console. For this local example, enroll it on the workstation under the published address and port.
+
 ```sh
-host_key=$(docker compose exec -T bastion ssh-keygen -y -f /var/lib/bastion/host-keys/ssh_host_mldsa44_ed25519_key)
-printf '[127.0.0.1]:22222 %s\n' "$host_key" >> ~/.ssh/known_hosts
+host_key=$(docker compose exec -T bastion ssh-keygen -y -f /var/lib/bastion/host-keys/ssh_host_mldsa44_ed25519_key) &&
+  printf '[127.0.0.1]:22222 %s\n' "$host_key" >> ~/.ssh/known_hosts
 ```
 
-Add the jump host to `~/.ssh/config`. Your destination uses its own SSH account, identity, and trusted host key.
+**5. Connect.** Add this block to the workstation's `~/.ssh/config`. Pin the destination's own host key using its console or another trusted record. Replace the example account and IP below with your destination's values. The IP must match the entry in `PERMIT_OPEN`.
 
 ```sshconfig
 Host bastion
@@ -45,89 +72,21 @@ Host bastion
 ```
 
 ```sh
-ssh -J bastion deploy@app.internal.example
+ssh -o StrictHostKeyChecking=yes -J bastion deploy@10.30.0.40
 ```
-
-For a remote deployment, set `BIND_ADDRESS` and optionally `BIND_PORT` in `.env`. Use the corresponding hostname and port in the client's configuration and known-hosts entry. The named `host-keys` volume holds the gateway's private identity. Back it up securely and keep it when recreating the service.
-
-## Access and forwarding policy
-
-- **User keys.** Put one hybrid public key per line in `access/authorized_keys`. For CA authentication, put the hybrid CA's public key in `access/trusted_user_ca_keys`. Either file can be used alone. Make the directory traversable and the public files readable by the container (typically modes 0755 and 0644). Issue time-limited hybrid user certificates with the principal `bastion`. Keep the CA private key on the signing system. Each startup snapshots the mounted public files with trusted ownership. Run `docker compose restart bastion` after adding or revoking a credential. This also closes existing connections.
-- **Destinations.** `PERMIT_OPEN` accepts space-separated literal `host:port` entries, including `[IPv6]:port`. It defaults to `none`. A jump host does not require agent forwarding. Shells, command execution, SFTP, agent, X11, tunnel-device and Unix-socket forwarding are disabled.
-- **Reverse tunnels.** `PERMIT_LISTEN` defaults to `none`. For an explicit loopback listener inside the gateway, set it to `localhost:4444` and run `ssh -N -o ExitOnForwardFailure=yes -R localhost:4444:127.0.0.1:8080 bastion`. Run `docker compose up -d` after changing either forwarding list.
-- **Cryptography.** The gateway requires `mlkem768x25519-sha256` key exchange and `ssh-mldsa44-ed25519` signatures. A ProxyJump connection has two SSH handshakes. Configure the destination server and client for hybrid SSH as well when both hops require it.
-- **Container privileges.** OpenSSH starts with the privileges needed to chroot its pre-authentication process and switch UIDs and GIDs. Compose grants those three capabilities, enables `no-new-privileges`, and mounts the root filesystem read-only. Runtime files live in `/run` on tmpfs.
 
 ## Protect a legacy appliance
 
-A Synology or QNAP NAS, an older switch, or another embedded Linux appliance may run a vendor-maintained SSH server that supports only classical cryptography. Put Bastion on a separate, maintained host with access to the appliance's management network. The admin workstation runs the modern SSH client. The appliance keeps its own SSH server, account and host key.
+| Placement | Where the appliance's SSH traffic travels | Deployment guide |
+| --- | --- | --- |
+| Bastion runs on the NAS | The classical inner connection can stay on the NAS's virtual bridge and host network stack. | [Same-host appliance](docs/appliances.md#same-host-appliance) · [Synology Container Manager, unverified on DSM](docs/synology.md) |
+| Bastion runs on a separate management host | The inner connection crosses the physical management network with the appliance's negotiated encryption. | [Separate management host](docs/appliances.md#separate-management-host) |
 
-For example, suppose the Docker host has `10.20.0.10` on the admin VPN and `10.30.0.10` on the management VLAN. The NAS listens at `10.30.0.40:22`. After enrolling the workstation's hybrid public key as described above, set these values in Bastion's `.env` and apply them with `docker compose up -d`.
+Restrict direct access to the appliance in both deployments. On Docker Engine **older than 28.0.0**, even a port published to localhost can be reachable by other hosts on the same layer-2 segment. Enforce firewall policy and verify reachability from the networks you intend to exclude. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/)
 
-```dotenv
-BIND_ADDRESS=10.20.0.10
-BIND_PORT=22222
-PERMIT_OPEN=10.30.0.40:22
-```
+## Operations
 
-Allow admin VPN clients to reach the gateway on TCP 22222. On the appliance or management firewall, allow SSH only from the gateway's management-side source address. With the default Docker bridge this will normally be the Docker host's egress address (`10.30.0.10` here). Confirm it in the appliance's connection log before enforcing the rule. Close any direct WAN port forward and apply the same access policy to IPv6 if enabled.
-
-On the workstation, pin the gateway's host key under `[10.20.0.10]:22222` using the trusted Docker console, and verify the NAS host key through its console or an existing trusted record. Add both entries to `known_hosts`. Use the NAS account and identity already enrolled on the appliance in the second stanza.
-
-```sshconfig
-Host appliance-gate
-    HostName 10.20.0.10
-    Port 22222
-    User bastion
-    IdentityFile ~/.ssh/id_bastion
-    IdentitiesOnly yes
-    StrictHostKeyChecking yes
-
-Host legacy-nas
-    HostName 10.30.0.40
-    Port 22
-    User nas-admin
-    IdentityFile ~/.ssh/id_nas
-    IdentitiesOnly yes
-    StrictHostKeyChecking yes
-    ProxyJump appliance-gate
-```
-
-Run `ssh legacy-nas`. After applying the firewall rules, verify that this succeeds and that a direct connection from the same workstation (`nc -vz -w 3 10.30.0.40 22`) is blocked.
-
-The workstation negotiates two SSH sessions. Its connection to Bastion uses hybrid post-quantum SSH. Inside that tunnel, the workstation authenticates directly to the NAS. Traffic on the management VLAN has the protection negotiated with the appliance, which can still be classical. Keep vendor firmware current. If the appliance needs a client compatibility exception, scope it to its own `Host` stanza. [OpenSSH ProxyJump](https://man.openbsd.org/ssh_config#ProxyJump) · [OpenSSH legacy compatibility](https://www.openssh.org/legacy.html)
-
-## Deploy and update
-
-The `Bastion image` workflow builds on native AMD64 and ARM64 runners. Each image must pass the SSH integration suite and Trivy scans. A successful main-branch push or weekly rebuild publishes a multi-platform image to `ghcr.io/terjekv/bastion`, including both SBOMs and build provenance.
-
-| Reference | When to use it |
-| --- | --- |
-| `@sha256:<index-digest>` | Pin this in production. The same digest selects the correct image on either architecture. |
-| `:2.0.0` (example) | Select a stable release. Its GitHub Release records the corresponding digest and changes. |
-| `:latest` | Follow the most recent promoted stable release. |
-| `:edge` | Try the latest verified build of the current `main`, including scheduled security rebuilds. |
-| `:build-<run-id>-<attempt>` | Identify one CI build. Its run summary records the source commit and deployable digest. |
-
-Set `BASTION_IMAGE=ghcr.io/terjekv/bastion@sha256:<index-digest>` in `.env`, then run `docker compose pull && docker compose up -d`. To roll back, restore the previous digest and repeat those commands. Both operations keep the host-key volume.
-
-Dependabot checks the Alpine base image and GitHub Actions weekly. The weekly clean build refreshes installed Alpine packages even when the Dockerfile hasn't changed. GitHub pauses scheduled workflows after 60 days of inactivity in a public repository. Re-enable the workflow under Actions and run it manually if the schedule has paused. [GitHub scheduling behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
-
-## Cut a stable release
-
-The hardened series starts at **v2.0.0**. Use a patch version for compatible fixes and security rebuilds, a minor version for compatible features, and a major version for breaking changes to authentication, forwarding, or deployment. Record user-visible changes and upgrade steps in the [changelog](CHANGELOG.md) before pushing the release commit. [Semantic Versioning](https://semver.org/)
-
-1. Select a successful `Bastion image` run on `main`. Copy the source commit, build tag and full multi-platform digest from its summary. A scheduled rebuild can have a new digest at the same commit.
-2. Prepare release notes from the changelog entry. End the notes with these two plain-text lines, substituting the values from the selected run. Save the notes to a temporary file.
-
-   ```text
-   Candidate: build-<run-id>-<attempt>
-   Image: ghcr.io/terjekv/bastion@sha256:<index-digest>
-   ```
-
-3. Publish a stable GitHub Release with an unused tag at the selected commit. For example, run `gh release create v2.0.0 --target <full-commit-sha> --title v2.0.0 --notes-file <notes-file> --latest`. Use `--latest=false` for a backport.
-4. Check the **Promote stable release** workflow. It verifies the named CI run and digest, then tags that exact image index with the version (for example, `:2.0.0`). It also moves `:latest` when GitHub marks this release as latest. Promotion preserves both architectures and their attestations. Keep published version tags fixed and issue a new patch version for a correction.
-
-## Run the integration tests
-
-Build on your native Linux architecture and run `sh tests/smoke.sh bastion:local`. The suite creates a disposable Compose project, SSH destination, credentials, and host-key volume. It checks the negotiated algorithms, raw key and certificate authentication, forward allowlists, rejection of shell access, CA revocation, and host identity across recreation.
+- [Access, certificates, forwarding limits and logs](docs/operations.md#access-and-forwarding)
+- [Image updates, rollback, host keys and attestation inspection](docs/operations.md#updates-and-rollback)
+- [Troubleshooting](docs/troubleshooting.md) · [Private vulnerability reporting](SECURITY.md)
+- [Changelog](CHANGELOG.md) · [Building from source, testing and cutting a release](docs/releasing.md)
