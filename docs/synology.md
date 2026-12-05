@@ -20,9 +20,9 @@ The steps below use the default final-format key policy. To use the bundled macO
 
 This example publishes the bastion on the NAS at `192.0.2.10:22222` and allows SSH to another LAN host at `192.0.2.20:22`. Substitute your NAS and destination addresses. To reach the NAS's own SSH service, use its bridge-reachable LAN address and native SSH port as the destination. [Same-host appliance setup](appliances.md#same-host-appliance)
 
-1. **Select the image.** Use the AMD64/ARM64 image pinned in the [release environment example](../.env.example). If you mirror it to a private registry, register your mirror in **Container Manager → Registry → Settings → Add** and use the mirrored image reference. [Registry settings](https://kb.synology.com/en-global/DSM/help/ContainerManager/docker_registry)
+1. **Select the image.** Copy the AMD64/ARM64 image reference from the [stable release notes](https://github.com/terjekv/bastion/releases/latest) or use the digest pinned in the [current environment example](https://github.com/terjekv/bastion/blob/main/.env.example). If you mirror it to a private registry, register your mirror in **Container Manager → Registry → Settings → Add** and use the mirrored image reference. [Registry settings](https://kb.synology.com/en-global/DSM/help/ContainerManager/docker_registry)
 
-2. **Prepare the project YAML.** In a checkout of the repository on your workstation, copy `.env.example` to `.env`. Keep the release's `BASTION_IMAGE` value. Replace the documentation addresses below with the NAS interface and the allowed destination. Include the sandbox setting only for a kernel that needs it.
+2. **Prepare the project YAML.** In a checkout of the repository on your workstation, copy `.env.example` to `.env` and set `BASTION_IMAGE` to the reference you selected. Replace the documentation addresses below with the NAS interface and the allowed destination. Include the sandbox setting only for a kernel that needs it.
 
    ```dotenv
    BIND_ADDRESS=192.0.2.10
