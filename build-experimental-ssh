@@ -1,0 +1,27 @@
+#!/bin/sh
+# Extend the same prepared Alpine OpenSSH source used by the DSM helpers.
+set -eu
+cd /src/main/openssh
+cat >> APKBUILD <<'BUILD'
+build() {
+    make distclean
+    patch -p1 < /tmp/openssh-experimental-key.patch
+    mkdir -p /compat /test-client
+    _do_configure --libexecdir=/usr/local/libexec/bastion/compat \
+        --with-sandbox=seccomp_filter --without-kerberos5 --with-pam --with-pam-service=sshd
+    grep -qx '#define SANDBOX_SECCOMP_FILTER 1' config.h
+    make sshd sshd-session sshd-auth ssh-keygen ssh
+    install -s -m755 sshd sshd-session sshd-auth ssh-keygen /compat/
+    install -s -m755 ssh /test-client/
+
+    make distclean
+    # Use the pselect-based OpenSSH poll implementation with RLIMIT_NOFILE=0.
+    export ac_cv_func_poll=no ac_cv_func_ppoll=no
+    _do_configure --libexecdir=/usr/local/libexec/bastion/compat \
+        --with-sandbox=rlimit --without-kerberos5 --with-pam --with-pam-service=sshd
+    grep -qx '#define SANDBOX_RLIMIT 1' config.h
+    make sshd-auth
+    install -s -m755 sshd-auth /compat/sshd-auth-rlimit
+}
+BUILD
+abuild -F build

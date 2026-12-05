@@ -94,7 +94,8 @@ def check_account_lock(alice):
         finally:
             holder.stdin.close()
             holder.wait(timeout=5)
-    jump("alice", code(alice), True)
+    login = "experimental" if os.environ.get("BASTION_EXPERIMENTAL_KEYS") == "yes" else "alice"
+    jump(login, code(alice), True)
 
 
 def verify_at_prompt(alice, bob):

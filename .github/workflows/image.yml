@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends skopeo shellcheck
-          shellcheck -s sh bastion bastion-enroll tests/*.sh
+          shellcheck -s sh bastion bastion-enroll build-dsm-auth build-experimental-ssh tests/*.sh
           docker buildx build --pull --no-cache --platform "linux/$ARCH" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --provenance=mode=max --sbom=true -t bastion:test \
@@ -54,6 +54,18 @@ jobs:
 
       - name: Exercise SSH and forwarding policy
         run: sh tests/smoke.sh bastion:test
+
+      - name: Exercise DSM compatibility with seccomp filter mode unavailable
+        run: sh tests/smoke.sh bastion:test --dsm
+
+      - name: Test experimental and current hybrid SSH clients together
+        env:
+          BASTION_EXPERIMENTAL_KEYS: "yes"
+          BASTION_TEST_PEER_IMAGE: bastion:experimental-test-client
+        run: |
+          docker buildx build --target experimental-test-client --load -t "$BASTION_TEST_PEER_IMAGE" .
+          sh tests/smoke.sh bastion:test
+          sh tests/smoke.sh bastion:test --dsm
 
       - name: Scan candidate packages and secrets
         uses: docker://ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36

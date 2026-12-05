@@ -24,7 +24,17 @@ With `ProxyJump`, the workstation makes **two SSH connections**. Bastion termina
 
 This example runs Docker and the SSH client on the same workstation, with Bastion bound to loopback. For a remote bastion, keep the private key on the workstation and transfer only its public half. Use the appliance guides below for network placement.
 
-**1. Check the workstation client.** Use OpenSSH 10.6p2 or newer as the tested baseline. Both queries should print the exact algorithm name. Vendor builds vary, including on macOS and RHEL. [Client verification and tested platforms](docs/compatibility.md)
+**1. Set up the workstation client and agent.** For the default bastion policy on macOS, install Homebrew OpenSSH **even if you already have a compatible key**. The tested Apple client and system agent support the older experimental identifier. Administrators can opt in to that format for Macs using the bundled tools. For the default setup, put Homebrew first on your path so the client, key tools and ProxyJump use it. [Experimental Mac key setup](docs/compatibility.md#use-an-experimental-mac-key) · [Homebrew OpenSSH](https://formulae.brew.sh/formula/openssh)
+
+```sh
+brew install openssh
+export PATH="$(brew --prefix openssh)/bin:$PATH"
+eval "$(ssh-agent -s)"
+```
+
+Run the agent command once for this shell session. It starts Homebrew's agent and sets `SSH_AUTH_SOCK` for subsequent commands. Add the `export PATH` line to `~/.zshrc` for future terminals. If a session manager already starts your SSH agent, configure it to launch Homebrew's `ssh-agent` and expose that socket to your shell. Switching `PATH` alone leaves an existing system agent selected.
+
+On all workstations, use OpenSSH 10.6p2 or newer as the tested baseline. Both algorithm queries below should print an exact match. [Client verification and tested platforms](docs/compatibility.md)
 
 ```sh
 ssh -V
@@ -44,7 +54,14 @@ ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_bastion
 install -m 0644 ~/.ssh/id_bastion.pub access/users/alice/authorized_keys
 ```
 
-**3. Allow one destination and start Bastion.** The example environment pins the published v3.0.0 image by digest. Set `PERMIT_OPEN` in `.env` to a destination reachable from the container, such as `10.30.0.40:22`. To require a personal code as well as the enrolled key, enable the [TOTP overlay](docs/two-factor.md) before starting.
+On the Mac, load the private key into the Homebrew agent from the same terminal. The last command asks that agent to sign and verify a test message with the enrolled key. It exits successfully and prints nothing when the key works. [OpenSSH ssh-add](https://man.openbsd.org/ssh-add#T)
+
+```sh
+ssh-add ~/.ssh/id_bastion
+ssh-add -T ~/.ssh/id_bastion.pub
+```
+
+**3. Allow one destination and start Bastion.** The example environment pins the published multi-platform image by digest. Set `PERMIT_OPEN` in `.env` to a destination reachable from the container, such as `10.30.0.40:22`. To require a personal code as well as the enrolled key, enable the [TOTP overlay](docs/two-factor.md) before starting.
 
 ```sh
 docker compose pull
@@ -83,7 +100,7 @@ ssh -o StrictHostKeyChecking=yes -J bastion deploy@10.30.0.40
 
 | Placement | Where the appliance's SSH traffic travels | Deployment guide |
 | --- | --- | --- |
-| Bastion runs on the NAS | The classical inner connection can stay on the NAS's virtual bridge and host network stack. | [Same-host appliance](docs/appliances.md#same-host-appliance) · [Synology Container Manager, unverified on DSM](docs/synology.md) |
+| Bastion runs on the NAS | The classical inner connection can stay on the NAS's virtual bridge and host network stack. | [Same-host appliance](docs/appliances.md#same-host-appliance) · [Synology Container Manager and DSM sandbox settings](docs/synology.md) |
 | Bastion runs on a separate management host | The inner connection crosses the physical management network with the appliance's negotiated encryption. | [Separate management host](docs/appliances.md#separate-management-host) |
 
 Restrict direct access to the appliance in both deployments. On Docker Engine **older than 28.0.0**, even a port published to localhost can be reachable by other hosts on the same layer-2 segment. Enforce firewall policy and verify reachability from the networks you intend to exclude. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/)

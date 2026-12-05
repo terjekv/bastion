@@ -20,8 +20,19 @@ Use a Linux container engine, Compose and Python 3 on the test workstation. Buil
 ```sh
 docker build -t bastion:local .
 sh tests/smoke.sh bastion:local
+sh tests/smoke.sh bastion:local --dsm
 ```
 
 The suite creates a disposable Compose project with a classical-only SSH destination. It checks named key and certificate enrollment, shared-login rejection, both handshakes, forward allowlists, rejection of shell access, CA removal and host identity across recreation. It drives interactive phone enrollment and recovery, checks mismatched credentials and replay rejection, and switches back to the same named key-only accounts. During a live verification prompt it checks that the account lock is held and a different user can sign in.
+
+The `--dsm` run makes the test container return the DSM kernel's error when OpenSSH attempts to install a seccomp filter. It verifies that the default configuration refuses the connection, then repeats the suite with the resource-limit sandbox.
+
+To exercise the experimental identifier on Linux, build the test-only SSH client and run the suite with both formats enabled. The suite checks strict-mode rejection before enablement, successful forwarding with each key format, TOTP, host-key persistence, and rejection after opt-out.
+
+```sh
+docker build --target experimental-test-client -t bastion:experimental-test-client .
+BASTION_EXPERIMENTAL_KEYS=yes BASTION_TEST_PEER_IMAGE=bastion:experimental-test-client sh tests/smoke.sh bastion:local
+BASTION_EXPERIMENTAL_KEYS=yes BASTION_TEST_PEER_IMAGE=bastion:experimental-test-client sh tests/smoke.sh bastion:local --dsm
+```
 
 To deploy a local build with Compose, set `BASTION_IMAGE=bastion:local` in `.env` and run `docker compose up -d --pull never`. When publishing a new stable version, update the version and index digest in [.env.example](../.env.example) once promotion completes.

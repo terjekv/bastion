@@ -1,0 +1,30 @@
+#!/bin/sh
+# Build the two pre-authentication helpers from the installed Alpine package's
+# own source and patches. The listener and session monitor come from the APK.
+set -eu
+commit=$(apk query --from installed --fields commit --format json openssh-server |
+    jq -er '.[0].commit | select(test("^[0-9a-f]{40}$"))')
+git init -q /src
+cd /src
+git fetch -q --depth=1 --filter=blob:none https://github.com/alpinelinux/aports.git "$commit"
+git checkout -q FETCH_HEAD -- main/openssh
+cd main/openssh
+
+cat >> APKBUILD <<'BUILD'
+build() {
+    mkdir -p /out
+    # Linux poll/ppoll reject even inherited descriptors with RLIMIT_NOFILE=0.
+    # Use OpenSSH's pselect-based implementation in the confined helper only.
+    export ac_cv_func_poll=no ac_cv_func_ppoll=no
+    _do_configure --with-sandbox=rlimit --without-kerberos5 --with-pam --with-pam-service=sshd
+    grep -qx '#define SANDBOX_RLIMIT 1' config.h
+    SSHD_FLAVOR=.pam make sshd-auth
+    install -s -m755 sshd-auth /out/sshd-auth.pam
+    make distclean
+    _do_configure --with-sandbox=rlimit --without-kerberos5 --without-pam --with-security-key-builtin
+    grep -qx '#define SANDBOX_RLIMIT 1' config.h
+    make sshd-auth
+    install -s -m755 sshd-auth /out/sshd-auth
+}
+BUILD
+abuild -F deps fetch verify unpack prepare build

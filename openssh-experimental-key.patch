@@ -1,0 +1,120 @@
+--- a/sshkey.h
++++ b/sshkey.h
+@@ -63,6 +63,7 @@
+ 	KEY_ED25519_SK_CERT,
+ 	KEY_MLDSA44_ED25519,
+ 	KEY_MLDSA44_ED25519_CERT,
++	KEY_MLDSA44_ED25519_EXPERIMENTAL,
+ 	KEY_UNSPEC
+ };
+ 
+--- a/sshkey.c
++++ b/sshkey.c
+@@ -93,6 +93,7 @@
+ extern const struct sshkey_impl sshkey_ed25519_sk_impl;
+ extern const struct sshkey_impl sshkey_ed25519_sk_cert_impl;
+ # ifdef USE_MLDSA
++extern const struct sshkey_impl sshkey_mldsa44_ed25519_experimental_impl;
+ extern const struct sshkey_impl sshkey_mldsa44_ed25519_impl;
+ extern const struct sshkey_impl sshkey_mldsa44_ed25519_cert_impl;
+ # endif /* USE_MLDSA */
+@@ -125,6 +126,7 @@
+ 	&sshkey_ed25519_sk_cert_impl,
+ #endif
+ #ifdef USE_MLDSA
++	&sshkey_mldsa44_ed25519_experimental_impl,
+ 	&sshkey_mldsa44_ed25519_impl,
+ 	&sshkey_mldsa44_ed25519_cert_impl,
+ #endif /* USE_MLDSA */
+@@ -3429,6 +3431,7 @@
+ 	case KEY_ECDSA_SK:
+ #endif /* WITH_OPENSSL */
+ 	case KEY_MLDSA44_ED25519:
++	case KEY_MLDSA44_ED25519_EXPERIMENTAL:
+ 		return sshkey_private_to_blob2(key, blob, passphrase,
+ 		    comment, openssh_format_cipher, openssh_format_rounds);
+ 	default:
+--- a/sshd.c
++++ b/sshd.c
+@@ -1688,6 +1688,7 @@
+ 		case KEY_ECDSA:
+ 		case KEY_ED25519:
+ 		case KEY_MLDSA44_ED25519:
++		case KEY_MLDSA44_ED25519_EXPERIMENTAL:
+ 		case KEY_ECDSA_SK:
+ 		case KEY_ED25519_SK:
+ 			if (have_agent || key != NULL)
+--- a/sshd-auth.c
++++ b/sshd-auth.c
+@@ -250,6 +250,7 @@
+ 		case KEY_ECDSA:
+ 		case KEY_ED25519:
+ 		case KEY_MLDSA44_ED25519:
++		case KEY_MLDSA44_ED25519_EXPERIMENTAL:
+ 		case KEY_ECDSA_SK:
+ 		case KEY_ED25519_SK:
+ 			append_hostkey_type(b, sshkey_ssh_name(key));
+--- a/ssh-mldsa-eddsa.c
++++ b/ssh-mldsa-eddsa.c
+@@ -36,7 +36,6 @@
+ 
+ #define COMPOSITE_PREFIX "CompositeAlgorithmSignatures2025"
+ #define COMPOSITE_LABEL  "COMPSIG-MLDSA44-Ed25519-SHA512"
+-#define SSH_MLDSA44_ED25519_ALG_NAME   "ssh-mldsa44-ed25519"
+ 
+ /*
+  * raw_* functions implement the draft-ietf-lamps-pq-composite-sigs-18
+@@ -365,7 +364,8 @@
+ 		*sigp = NULL;
+ 
+ 	if (key == NULL ||
+-	    sshkey_type_plain(key->type) != KEY_MLDSA44_ED25519 ||
++	    (sshkey_type_plain(key->type) != KEY_MLDSA44_ED25519 &&
++	    key->type != KEY_MLDSA44_ED25519_EXPERIMENTAL) ||
+ 	    key->mldsa_ed25519_sk == NULL)
+ 		return SSH_ERR_INVALID_ARGUMENT;
+ 
+@@ -379,7 +379,7 @@
+ 		r = SSH_ERR_ALLOC_FAIL;
+ 		goto out;
+ 	}
+-	if ((r = sshbuf_put_cstring(b, SSH_MLDSA44_ED25519_ALG_NAME)) != 0 ||
++	if ((r = sshbuf_put_cstring(b, sshkey_ssh_name_plain(key))) != 0 ||
+ 	    (r = sshbuf_put_string(b, sig, sizeof(sig))) != 0)
+ 		goto out;
+ 
+@@ -411,7 +411,8 @@
+ 	int r;
+ 
+ 	if (key == NULL ||
+-	    sshkey_type_plain(key->type) != KEY_MLDSA44_ED25519 ||
++	    (sshkey_type_plain(key->type) != KEY_MLDSA44_ED25519 &&
++	    key->type != KEY_MLDSA44_ED25519_EXPERIMENTAL) ||
+ 	    key->mldsa_ed25519_pk == NULL ||
+ 	    sig == NULL || siglen == 0)
+ 		return SSH_ERR_INVALID_ARGUMENT;
+@@ -421,7 +422,7 @@
+ 	if ((r = sshbuf_get_cstring(b, &ktype, NULL)) != 0 ||
+ 	    (r = sshbuf_get_string_direct(b, &sigblob, &len)) != 0)
+ 		goto out;
+-	if (strcmp(SSH_MLDSA44_ED25519_ALG_NAME, ktype) != 0) {
++	if (strcmp(sshkey_ssh_name_plain(key), ktype) != 0) {
+ 		r = SSH_ERR_KEY_TYPE_MISMATCH;
+ 		goto out;
+ 	}
+@@ -474,6 +475,15 @@
+ 	/* .funcs = */		&sshkey_mldsa44_ed25519_funcs,
+ };
+ 
++/* The vendor wire format is a separate raw key and signature type. */
++const struct sshkey_impl sshkey_mldsa44_ed25519_experimental_impl = {
++	.name = "ssh-mldsa44-ed25519@openssh.com",
++	.shortname = "MLDSA44-ED25519-EXPERIMENTAL",
++	.type = KEY_MLDSA44_ED25519_EXPERIMENTAL,
++	.keybits = 512,
++	.funcs = &sshkey_mldsa44_ed25519_funcs,
++};
++
+ const struct sshkey_impl sshkey_mldsa44_ed25519_cert_impl = {
+ 	/* .name = */		"ssh-mldsa44-ed25519-cert",
+ 	/* .shortname = */	"MLDSA44-ED25519-CERT",
