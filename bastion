@@ -102,7 +102,15 @@ permit_open=${PERMIT_OPEN:-none}
 permit_listen=${PERMIT_LISTEN:-none}
 check_endpoints "$permit_open"
 check_endpoints "$permit_listen"
-set -- -o "PermitOpen=$permit_open" -o "PermitListen=$permit_listen"
+# Allow a one-off Compose container to report the daemon's effective policy.
+if [ "${1:-}" = -T ]; then
+    if [ "$#" -ne 1 ] && ! { [ "$#" -eq 3 ] && [ "$2" = -C ]; }; then
+        die "usage: ${0##*/} -T [-C connection_spec]"
+    fi
+else
+    set -- -D -e
+fi
+set -- "$@" -o "PermitOpen=$permit_open" -o "PermitListen=$permit_listen"
 if [ "$permit_listen" != none ]; then
     set -- "$@" -o AllowTcpForwarding=yes
 fi
@@ -174,5 +182,7 @@ if [ "$experimental" = yes ]; then
     ensure_host_key "$experimental_host_key" "$compat_dir/ssh-keygen" "$experimental_alg"
 fi
 
-"$daemon" -t "$@"
-exec "$daemon" -D -e "$@"
+if [ "$1" = -D ]; then
+    "$daemon" -t "$@"
+fi
+exec "$daemon" "$@"
