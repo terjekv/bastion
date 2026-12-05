@@ -25,6 +25,8 @@ sh tests/smoke.sh bastion:local --dsm
 
 The suite creates a disposable Compose project with a classical-only SSH destination. It checks named key and certificate enrollment, shared-login rejection, both handshakes, forward allowlists, rejection of shell access, CA removal and host identity across recreation. It drives interactive phone enrollment and recovery, checks mismatched credentials and replay rejection, and switches back to the same named key-only accounts. During a live verification prompt it checks that the account lock is held and a different user can sign in.
 
+CI also compares the daemon's complete key exchange, host key, user key and CA signature allowlists with the expected values in each sandbox, key policy and authentication mode. It checks the global configuration and both enrolled test users. To inspect one deployment, run `docker compose run --rm --no-deps -T bastion -T`. Append `-C user=alice,host=peer,addr=192.0.2.1` to evaluate connection-specific settings.
+
 The `--dsm` run makes the test container return the DSM kernel's error when OpenSSH attempts to install a seccomp filter. It verifies that the default configuration refuses the connection, then repeats the suite with the resource-limit sandbox.
 
 To exercise the experimental identifier on Linux, build the test-only SSH client and run the suite with both formats enabled. The suite checks strict-mode rejection before enablement, successful forwarding with each key format, TOTP, host-key persistence, and rejection after opt-out.

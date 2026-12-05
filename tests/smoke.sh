@@ -71,6 +71,34 @@ start() {
 host_key() {
     compose exec -T bastion ssh-keygen -y -f /var/lib/bastion/host-keys/ssh_host_mldsa44_ed25519_key
 }
+check_algorithm_policy() (
+    auth=$1
+    hybrid=ssh-mldsa44-ed25519
+    host_keys=$hybrid
+    user_keys="$hybrid,$hybrid-cert"
+    if [ "$BASTION_EXPERIMENTAL_KEYS" = yes ]; then
+        host_keys="$host_keys,$hybrid@openssh.com"
+        user_keys="$user_keys,$hybrid@openssh.com"
+    fi
+    cat > "$tmp/expected-policy" <<EOF
+casignaturealgorithms $hybrid
+hostkeyalgorithms $host_keys
+kexalgorithms mlkem768x25519-sha256
+pubkeyacceptedalgorithms $user_keys
+EOF
+    for user in default alice bob; do
+        set -- -T
+        if [ "$user" != default ]; then
+            set -- "$@" -C "user=$user,host=peer,addr=192.0.2.1"
+        fi
+        echo "Checking SSH algorithms: sandbox=$BASTION_SANDBOX experimental=$BASTION_EXPERIMENTAL_KEYS auth=$auth user=$user"
+        compose run --rm --no-deps -T bastion "$@" > "$tmp/sshd-config"
+        awk 'tolower($1) ~ /^(casignaturealgorithms|hostkeyalgorithms|kexalgorithms|pubkeyacceptedalgorithms)$/ {
+            $1 = tolower($1); print
+        }' "$tmp/sshd-config" | LC_ALL=C sort > "$tmp/actual-policy"
+        diff -u "$tmp/expected-policy" "$tmp/actual-policy"
+    done
+)
 reject() {
     diagnostic=$1
     shift
@@ -105,6 +133,7 @@ if [ "$test_experimental" = yes ]; then
     reject 'Permission denied' -l bob experimental true
     reject 'administratively prohibited' -W peer:2224 experimental
 fi
+check_algorithm_policy key-only
 [ "$(client ssh -v destination echo jumped 2>"$tmp/negotiated")" = jumped ]
 grep -F 'kex: algorithm: mlkem768x25519-sha256' "$tmp/negotiated" >/dev/null
 grep -F 'kex: host key algorithm: ssh-mldsa44-ed25519' "$tmp/negotiated" >/dev/null
@@ -150,6 +179,7 @@ cp "$root/compose.totp.yaml" "$tmp/totp.yaml"
 compose_file="$compose_file:$tmp/totp.yaml"
 export PERMIT_OPEN=peer:2223 PERMIT_LISTEN=none
 start
+check_algorithm_policy totp
 [ "$(host_key)" = "$key" ]
 # Bob has an enrolled certificate but has not yet enrolled a phone.
 reject 'Permission denied' -J bob destination true

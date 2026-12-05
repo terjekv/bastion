@@ -96,6 +96,8 @@ Host bastion
 ssh -o StrictHostKeyChecking=yes -J bastion deploy@10.30.0.40
 ```
 
+A plain `ssh bastion` authenticates and then exits when the bastion refuses the shell request. The client chooses each forwarding destination. For a shorter login command, set `ProxyJump bastion` in the destination's SSH config entry and run `ssh` with that entry's name.
+
 ## Protect a legacy appliance
 
 | Placement | Where the appliance's SSH traffic travels | Deployment guide |
