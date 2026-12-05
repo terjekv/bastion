@@ -1,7 +1,10 @@
 #!/bin/sh
 # Exercise the release image under the same runtime restrictions as Compose.
 set -eu
-export BASTION_IMAGE="${1:?usage: sh tests/smoke.sh IMAGE}"
+export BASTION_IMAGE="${1:?usage: sh tests/smoke.sh IMAGE [--dsm]}"
+export BASTION_SANDBOX=seccomp
+test_experimental=${BASTION_EXPERIMENTAL_KEYS:-no}
+export BASTION_EXPERIMENTAL_KEYS=no
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 project=bastion-test-$(basename "$tmp" | tr '[:upper:].' '[:lower:]-')
@@ -9,7 +12,19 @@ peer=$project-peer
 export BIND_ADDRESS=127.0.0.1 BIND_PORT=0 PERMIT_OPEN=peer:2223 PERMIT_LISTEN=none
 mkdir "$tmp/access"
 cp "$root/docker-compose.yml" "$tmp/compose.yaml"
-compose_file="$tmp/compose.yaml"
+base_files="$tmp/compose.yaml"
+if [ "${2:-}" = --dsm ]; then
+    # On a disposable bastion, return DSM's EINVAL for installing an SSH filter.
+    cp "$root/tests/dsm-seccomp.json" "$tmp/"
+    cat > "$tmp/dsm.yaml" <<'YAML'
+services:
+  bastion:
+    security_opt:
+      - seccomp:./dsm-seccomp.json
+YAML
+    base_files="$base_files:$tmp/dsm.yaml"
+fi
+compose_file="$base_files"
 compose() { COMPOSE_FILE="$compose_file" docker compose -p "$project" "$@"; }
 client() { docker exec "$peer" "$@"; }
 cleanup() {
@@ -20,16 +35,17 @@ cleanup() {
     fi
     docker rm -fv "$peer" >/dev/null 2>&1 || true
     if [ -f "$tmp/totp.yaml" ]; then
-        compose_file="$tmp/compose.yaml:$tmp/totp.yaml"
+        compose_file="$base_files:$tmp/totp.yaml"
     fi
     compose down -v >/dev/null || true
     rm -rf "$tmp"
 }
 trap cleanup EXIT
 compose create --pull never
+# A native destination can serve the second SSH hop when testing an emulated image.
 docker run -d --name "$peer" --network "${project}_default" --network-alias peer \
-    --entrypoint sleep "$BASTION_IMAGE" 600 >/dev/null
-docker exec -i "$peer" sh -se < "$root/tests/peer.sh"
+    --entrypoint sleep "${BASTION_TEST_PEER_IMAGE:-$BASTION_IMAGE}" 600 >/dev/null
+docker exec -i -e "BASTION_EXPERIMENTAL_KEYS=$test_experimental" "$peer" sh -se < "$root/tests/peer.sh"
 docker cp "$peer:/root/.ssh/authorized_keys" "$tmp/access/authorized_keys"
 docker cp "$peer:/root/.ssh/ca.pub" "$tmp/access/trusted_user_ca_keys"
 chmod 0755 "$tmp/access"
@@ -64,9 +80,31 @@ reject() {
     fi
     grep -F "$diagnostic" "$tmp/log" >/dev/null || { cat "$tmp/log" >&2; return 1; }
 }
+if [ "${2:-}" = --dsm ]; then
+    start
+    if client ssh alice true >"$tmp/log" 2>&1; then exit 1; fi
+    compose logs bastion | grep -F 'prctl(PR_SET_SECCOMP): Invalid argument'
+    export BASTION_SANDBOX=rlimit
+fi
 start
 key=$(host_key)
 printf '[bastion]:2222 %s\n' "$key" | docker exec -i "$peer" sh -c 'cat >> /root/.ssh/known_hosts'
+experimental_host_key() {
+    compose exec -T bastion /usr/local/libexec/bastion/compat/ssh-keygen -y \
+        -f /var/lib/bastion/host-keys/ssh_host_mldsa44_ed25519_experimental_key
+}
+if [ "$test_experimental" = yes ]; then
+    reject 'no matching host key type' experimental true
+    reject 'Permission denied' -o HostKeyAlgorithms=ssh-mldsa44-ed25519 experimental true
+    export BASTION_EXPERIMENTAL_KEYS=yes
+    start
+    [ "$(host_key)" = "$key" ]
+    experimental_key=$(experimental_host_key)
+    printf '[bastion]:2222 %s\n' "$experimental_key" | docker exec -i "$peer" sh -c 'cat >> /root/.ssh/known_hosts'
+    [ "$(client ssh -J experimental destination echo compatible)" = compatible ]
+    reject 'Permission denied' -l bob experimental true
+    reject 'administratively prohibited' -W peer:2224 experimental
+fi
 [ "$(client ssh -v destination echo jumped 2>"$tmp/negotiated")" = jumped ]
 grep -F 'kex: algorithm: mlkem768x25519-sha256' "$tmp/negotiated" >/dev/null
 grep -F 'kex: host key algorithm: ssh-mldsa44-ed25519' "$tmp/negotiated" >/dev/null
@@ -118,6 +156,9 @@ reject 'Permission denied' -J bob destination true
 start
 reject 'Permission denied' -o PreferredAuthentications=keyboard-interactive -W peer:2223 alice
 reject 'Permission denied' -o PreferredAuthentications=publickey -W peer:2223 alice
+if [ "$test_experimental" = yes ]; then
+    reject 'Permission denied' -o PreferredAuthentications=publickey -W peer:2223 experimental
+fi
 mv "$tmp/access/users/bob" "$tmp/pending-bob"
 start
 mv "$tmp/pending-bob" "$tmp/access/users/bob"
@@ -130,7 +171,7 @@ python3 "$root/tests/totp.py" "$(compose ps -q bastion)" "$peer" "$tmp" --after-
 echo 'Passed named 2FA, QR enrollment, cross-user rejection and persistent enrollment.'
 
 # Removing the phone requirement keeps the same accounts, keys and host identity.
-compose_file="$tmp/compose.yaml"
+compose_file="$base_files"
 start
 [ "$(host_key)" = "$key" ]
 [ "$(client ssh destination echo jumped)" = jumped ]
@@ -167,3 +208,11 @@ rmdir "$tmp/access/users/absent"
 start
 [ "$(client ssh -J carol destination echo persistent)" = persistent ]
 echo 'Passed runtime account activation, concurrent adds and uninterrupted forwarding.'
+if [ "$test_experimental" = yes ]; then
+    [ "$(experimental_host_key)" = "$experimental_key" ]
+    export BASTION_EXPERIMENTAL_KEYS=no
+    start
+    reject 'no matching host key type' experimental true
+    [ "$(client ssh destination echo retained)" = retained ]
+    echo 'Passed experimental hybrid authentication, persistence and opt-out.'
+fi

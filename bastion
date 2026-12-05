@@ -108,12 +108,41 @@ if [ "$permit_listen" != none ]; then
 fi
 
 daemon=/usr/sbin/sshd
+rlimit_helper=/usr/local/libexec/bastion/sshd-auth
 if [ "${0##*/}" = bastion-totp ]; then
     daemon=/usr/sbin/sshd.pam
+    rlimit_helper=$rlimit_helper.pam
     set -- "$@" -o UsePAM=yes -o KbdInteractiveAuthentication=yes \
         -o AuthenticationMethods=publickey,keyboard-interactive:pam
     chmod 0700 /var/lib/bastion/totp
 fi
+
+keys=/var/lib/bastion/host-keys
+experimental_host_key=$keys/ssh_host_mldsa44_ed25519_experimental_key
+experimental_alg=ssh-mldsa44-ed25519@openssh.com
+compat_dir=/usr/local/libexec/bastion/compat
+experimental=${BASTION_EXPERIMENTAL_KEYS:-no}
+case $experimental in
+    no) ;;
+    yes)
+        daemon=$compat_dir/sshd
+        rlimit_helper=$compat_dir/sshd-auth-rlimit
+        set -- "$@" -h "$experimental_host_key" \
+            -o "HostKeyAlgorithms=ssh-mldsa44-ed25519,$experimental_alg" \
+            -o "PubkeyAcceptedAlgorithms=ssh-mldsa44-ed25519,ssh-mldsa44-ed25519-cert,$experimental_alg"
+        echo 'bastion: accepting experimental ML-DSA-44/Ed25519 raw keys' >&2
+        ;;
+    *) die "BASTION_EXPERIMENTAL_KEYS must be yes or no" ;;
+esac
+
+case ${BASTION_SANDBOX:-seccomp} in
+    seccomp) ;;
+    rlimit)
+        set -- "$@" -o "SshdAuthPath=$rlimit_helper"
+        echo 'bastion: using the OpenSSH rlimit pre-auth sandbox (no syscall filter)' >&2
+        ;;
+    *) die "BASTION_SANDBOX must be seccomp or rlimit" ;;
+esac
 
 install -d -m 0755 /run/bastion
 lock_accounts
@@ -130,16 +159,19 @@ done
 [ "$user_count" -gt 0 ] || die "enroll at least one named user under access/users/"
 exec 9>&-
 
-keys=/var/lib/bastion/host-keys
-host_key=$keys/ssh_host_mldsa44_ed25519_key
-if [ ! -e "$host_key" ]; then
+ensure_host_key() (
+    host_key=$1
+    [ ! -e "$host_key" ] || exit 0
     # Publish a complete key atomically, even if two instances share this volume.
     temp=$(mktemp -d "$keys/.generate.XXXXXX")
     trap 'rm -rf "$temp"' EXIT
-    ssh-keygen -q -t mldsa44-ed25519 -N '' -C bastion -f "$temp/host"
+    "$2" -q -t "$3" -N '' -C bastion -f "$temp/host"
     ln "$temp/host" "$host_key" || [ -f "$host_key" ]
-    rm -rf "$temp"
-    trap - EXIT
+)
+
+ensure_host_key "$keys/ssh_host_mldsa44_ed25519_key" ssh-keygen mldsa44-ed25519
+if [ "$experimental" = yes ]; then
+    ensure_host_key "$experimental_host_key" "$compat_dir/ssh-keygen" "$experimental_alg"
 fi
 
 "$daemon" -t "$@"

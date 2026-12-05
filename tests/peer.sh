@@ -32,7 +32,22 @@ echo "${TEST_CODE:-invalid}"
 ASKPASS
 chmod 0700 /tmp/askpass
 
-cat > config <<'CONFIG'
+if [ "${BASTION_EXPERIMENTAL_KEYS:-no}" = yes ]; then
+    ssh-keygen -q -t ssh-mldsa44-ed25519@openssh.com -N '' -f experimental_key
+    cat experimental_key.pub >> authorized_keys
+    cat > config <<'EXPERIMENTAL'
+Host experimental
+    HostName bastion
+    Port 2222
+    User alice
+    IdentityFile /root/.ssh/experimental_key
+    HostKeyAlgorithms ssh-mldsa44-ed25519@openssh.com
+    PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519@openssh.com
+    BatchMode no
+    NumberOfPasswordPrompts 1
+EXPERIMENTAL
+fi
+cat >> config <<'CONFIG'
 Host alice bob bob-key carol mismatch wrong-key shared absent classical
     BatchMode no
     NumberOfPasswordPrompts 1

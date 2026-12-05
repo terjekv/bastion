@@ -2,6 +2,9 @@
 !Dockerfile
 !bastion
 !bastion-enroll
+!build-dsm-auth
+!build-experimental-ssh
+!openssh-experimental-key.patch
 !sshd.pam
 !pam_bastion_lock.c
 !sshd_config

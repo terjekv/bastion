@@ -25,7 +25,7 @@ For a certificate issued by the bastion's currently trusted CA, create the direc
 
 Carol can now open a new connection. Existing SSH connections stay open. Repeating the command for an active user keeps their UID and keys. Keep Carol's directory on the host so the bastion loads her account after recreation.
 
-The v3.0.0 image requires a restart to add a user. To use runtime activation from this checkout, follow the [local image build instructions](releasing.md#run-the-integration-tests).
+Runtime activation requires v3.1.0 or later. On v3.0.0, restart the bastion after adding the enrollment directory.
 
 ## Access and forwarding
 
@@ -34,6 +34,7 @@ The deployment uses the root [Compose file](../docker-compose.yml) and [.env.exa
 | Control | Operational boundary |
 | --- | --- |
 | Bastion authentication | The default requires the named user's hybrid key or certificate. The optional [2FA deployment](two-factor.md) additionally requires their personal TOTP code. Each destination enforces its own accounts and permissions. |
+| Experimental hybrid keys | `BASTION_EXPERIMENTAL_KEYS=yes` adds the OpenSSH 10.4/10.5 raw key format for host and user authentication. Enroll each user's public key and pin the separate experimental host key. The default is `no`. [Client and server setup](compatibility.md#use-an-experimental-mac-key) |
 | Revocation and expiry | Removing a CA removes that trust path for **all** its certificates. The image has no configured OpenSSH Key Revocation List (KRL) for revoking an individual certificate. Expiry prevents a new authentication, but an established connection can continue forwarding. Check for other authorization paths, including a directly enrolled key. |
 | Destination and DNS | `PERMIT_OPEN` accepts exact space-separated `host:port` entries, including `[IPv6]:port`. The allowlist matches the name the client requests. When it matches a DNS name, the bastion then resolves that name, so a changed DNS answer can change the address reached. Use literal IPs or trusted DNS with egress filtering where the address is security-sensitive. |
 | Protocol | Each allowed endpoint accepts a TCP byte stream. The bastion does not inspect it to require SSH. The client must verify the destination's identity. |
